@@ -1,5 +1,14 @@
 import { UserType } from "../enums/user-type.enum.js"
 
+export type CreateAccountInput = {
+  type: UserType
+  name: string
+  email: string
+  password: string
+  cpf: string
+  oab: string | null
+}
+
 export class Account {
     constructor(
         readonly id: string,

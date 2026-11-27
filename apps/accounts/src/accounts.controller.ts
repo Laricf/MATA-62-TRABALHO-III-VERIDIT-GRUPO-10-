@@ -12,8 +12,8 @@ export class AccountsController {
     const dto = CreateAccountDto.create(createAccountReq)
     if (!dto) throw new BadRequestException('Dados inválidos!')
 
-    const account = await this.createAccountService.createAccount(dto)
-    
+    const { name, email, password, cpf, oab, type } = dto
+    const account = await this.createAccountService.createAccount({ name, email, password, cpf, oab, type })
     return AccountResponseDto.create(account)
   }
 }

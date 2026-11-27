@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Inject } from '@nestjs/common';
-import { CreateAccountDto } from './dtos/create-account.dto.js';
+import { CreateAccountInput } from './models/account.model.js';
 import * as AccountsRepository from './interfaces/accounts-repository.interface.js';
 import { Account } from './models/account.model.js';
 import { randomUUID } from 'node:crypto';
@@ -21,8 +21,8 @@ export class CreateAccountsService {
     @Inject(PASSWORD_HASHER) private readonly passwordHasher: PasswordHasher
   ) {}
 
-  async createAccount(createAccountDto: CreateAccountDto): Promise<Account> {
-    const { name, email, password, cpf, oab, type } = createAccountDto
+  async createAccount(createAccountInput: CreateAccountInput): Promise<Account> {
+    const { name, email, password, cpf, oab, type } = createAccountInput
 
     const sameEmailAcc = await this.accountsRepository.findByEmail(email)
     if (sameEmailAcc) throw new ConflictException("The given email is already being used.")
@@ -80,9 +80,5 @@ export class CreateAccountsService {
 
     await this.accountsRepository.create(account)
     return account
-  }
-
-  async findByEmail(email: string): Promise<Account | undefined> {
-    return await this.accountsRepository.findByEmail(email)
   }
 }
