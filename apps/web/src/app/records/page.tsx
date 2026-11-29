@@ -2,13 +2,15 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchRecords, simulateCapture } from '@/services/records'; // 👈 Importação atualizada
+import { fetchRecords, simulateCapture } from '@/services/records';
+import { Header } from '@/components/Header'; // 👈 Importação do Header
 import type { Record } from '@/types/record';
 
 export default function RecordsPage() {
-  const { user, loading: authLoading } = useAuth();
+  // 👇 Puxando 'credits' e 'deductCredit' do contexto
+  const { user, loading: authLoading, credits, deductCredit } = useAuth();
+  
   const [records, setRecords] = useState<Record[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -20,7 +22,7 @@ export default function RecordsPage() {
   const [isSimulating, setIsSimulating] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
-  // Função para buscar os dados (isolada para podermos reutilizar)
+  // Função para buscar os dados
   const loadRecords = useCallback(async () => {
     if (!user) return;
     setLoading(true);
@@ -41,15 +43,25 @@ export default function RecordsPage() {
     loadRecords();
   }, [loadRecords]);
 
-  // 👇 Função do Botão Simulador Atualizada
+  // 👇 Função do Botão Simulador com desconto de crédito
   async function handleSimulateCapture() {
+    if (credits <= 0) {
+      setToastMessage('❌ Saldo insuficiente! Compre mais créditos.');
+      setTimeout(() => setToastMessage(''), 3000);
+      return;
+    }
+
     setIsSimulating(true);
     setToastMessage('Processando nova captura...');
     
     try {
+      const success = deductCredit(); // Desconta 1 crédito
+      if (!success) throw new Error("Sem saldo");
+
       await simulateCapture(); // Simula o serviço externo criando o dado
       await loadRecords();     // Recarrega a lista com o novo dado
-      setToastMessage('Captura processada com sucesso!');
+      
+      setToastMessage('Captura processada! -1 crédito consumido.');
     } catch (e) {
       setToastMessage('Erro ao processar captura.');
     } finally {
@@ -65,10 +77,13 @@ export default function RecordsPage() {
   if (!user) return null;
 
   return (
-    <div className="min-h-screen bg-slate-50 p-8 relative">
-      <div className="max-w-4xl mx-auto space-y-8">
+    <div className="min-h-screen bg-slate-50 relative">
+      {/* 👇 Header Global */}
+      <Header />
+
+      <main className="max-w-4xl mx-auto p-8 space-y-8">
         
-        {/* Cabeçalho */}
+        {/* Título da Página e Ações */}
         <div className="flex justify-between items-center">
           <div>
             <h1 className="text-3xl font-bold text-slate-800">Meus Registros</h1>
@@ -80,11 +95,8 @@ export default function RecordsPage() {
               disabled={isSimulating || loading}
               className="bg-emerald-600 text-white px-4 py-2 rounded-md font-medium hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center gap-2"
             >
-              {isSimulating ? 'Processando...' : '📸 Simular Captura'}
+              {isSimulating ? 'Processando...' : '📸 Simular Captura (1 🪙)'}
             </button>
-            <Link href="/profile" className="px-4 py-2 text-blue-600 hover:underline font-medium border border-slate-200 rounded-md bg-white">
-              Voltar
-            </Link>
           </div>
         </div>
 
@@ -136,7 +148,7 @@ export default function RecordsPage() {
             )}
           </div>
         )}
-      </div>
+      </main>
 
       {/* 🔴 MODAL DE DETALHES DO REGISTRO */}
       {selectedRecord && (
