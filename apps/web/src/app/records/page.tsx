@@ -150,7 +150,7 @@ export default function RecordsPage() {
         )}
       </main>
 
-      {/* 🔴 MODAL DE DETALHES DO REGISTRO */}
+      {/* MODAL DE DETALHES DO REGISTRO */}
       {selectedRecord && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in duration-200">
