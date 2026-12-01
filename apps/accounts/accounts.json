@@ -28,5 +28,25 @@
     "oab": null,
     "type": 0,
     "createdAt": "2026-11-17T18:54:11.622Z"
+  },
+  {
+    "id": "986a0a2b-9424-4b79-bddb-1b3d3a4805a8",
+    "name": "João Silva",
+    "email": "joaosilva@example.com",
+    "passwordHash": "1234567",
+    "cpf": "9999999999",
+    "oab": null,
+    "type": 0,
+    "createdAt": "2026-11-26T20:31:25.086Z"
+  },
+  {
+    "id": "989b677d-2d0c-47b2-a847-b38c7b944106",
+    "name": "Larissa",
+    "email": "larissa@gmail.com",
+    "passwordHash": "123456",
+    "cpf": "12345678913",
+    "oab": null,
+    "type": 0,
+    "createdAt": "2026-11-29T17:15:39.940Z"
   }
 ]

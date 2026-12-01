@@ -8,7 +8,7 @@ const TOKEN_KEY = 'token';
 let MOCK_RECORDS: Record[] = [];
 
 // era userId, mudei porque agora o frontend se comunica somente com o api gateway
-export async function fetchRecords(): Promise<Record[]> {
+export async function fetchRecords(id: string): Promise<Record[]> {
   try {
   // Tenta buscar do backend real primeiro
     const params = new URLSearchParams({
