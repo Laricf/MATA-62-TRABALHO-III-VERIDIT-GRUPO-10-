@@ -62,6 +62,12 @@ function DashboardContent() {
             >
               Adicionar Créditos
             </Link>
+             <Link 
+                href="/credits/history" 
+                className="block text-center w-full text-slate-500 text-sm font-medium hover:text-slate-800 transition-colors"
+              >
+                Ver Extrato
+              </Link>
           </div>
 
           {/* Card 2: Ação Rápida - Registros */}

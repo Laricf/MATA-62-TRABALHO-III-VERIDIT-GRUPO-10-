@@ -57,6 +57,15 @@ function LoginForm() {
             onChange={e => setPassword(e.target.value)} required 
             className="w-full px-4 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" />
         </div>
+                <div>
+          <div className="flex justify-between items-center mb-1">
+            {/* 👇 Link adicionado aqui */}
+            <Link href="/forgot-password" className="text-xs text-blue-600 hover:underline font-medium">
+              Esqueci minha senha
+            </Link>
+          </div>
+         
+        </div>
 
         <button type="submit" disabled={loading}
           className="w-full bg-blue-600 text-white font-semibold py-2 px-4 rounded-md hover:bg-blue-700 transition-colors disabled:opacity-50">
