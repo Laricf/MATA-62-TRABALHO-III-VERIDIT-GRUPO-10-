@@ -1,0 +1,230 @@
+# AGENTS.md — Veridit
+
+Guia para agentes que trabalham neste repositório. Leia este arquivo antes de alterar código. As instruções específicas de cada app (`apps/<app>/AGENTS.md`) também valem e devem ser consultadas.
+
+## 1. Contexto do produto
+
+O Veridit é uma aplicação de **registros online para uso como evidência**: o usuário compra créditos, registra conteúdo da web (captura de tela ou vídeo) e consulta os registros depois. O valor do produto depende de o próprio sistema conseguir provar que os artefatos não foram alterados.
+
+Este repositório é o **Trabalho III**: implementação de 30% do sistema, cobrindo **5 dos 16 requisitos**:
+
+| Requisito | Descrição | Onde está |
+|---|---|---|
+| REQ-01 | Cadastrar usuário | `apps/accounts` |
+| REQ-03 | Logar no sistema | `apps/accounts` |
+| REQ-04 | Sair do sistema | `apps/accounts` |
+| REQ-12 | Listar registros realizados | `apps/records` |
+| REQ-13 | Visualizar detalhes dos registros | `apps/records` |
+
+O restante (captura, créditos, notificações, integridade, banco real) está previsto na arquitetura, mas ainda não implementado.
+
+## 2. Documentação que manda nas decisões
+
+Antes de implementar algo, consulte:
+
+- `README.md` — visão geral, requisitos implementados, status das ADRs e quickstart.
+- `docs/adrs/ADR001.md` a `ADR012.md` — decisões arquiteturais aceitas.
+- `docs/D1.md` e `docs/D2.md` — decisões sobre tipos de usuário e pacotes de créditos.
+- `docs/caracteristicas-gerais.md` — características de qualidade e por que importam.
+- `docs/diagrams/` — UML dos serviços e diagramas de fluxo/sequência por requisito.
+- `docs/CONTRIBUTING.md` — padrão de commits (Conventional Commits).
+
+Os PDFs em `docs/` (`components.pdf`, `accounts.pdf`, `capture.pdf`, `credits.pdf`) não são legíveis por todos os modelos; se precisar do conteúdo, peça ao usuário para convertê-los em texto.
+
+## 3. Arquitetura em uma página
+
+Estilo: **arquitetura baseada em serviços** (ADR-0005).
+
+- Poucos serviços de granularidade grossa, um por domínio, implantados de forma independente.
+- **Banco relacional único com schema separado por domínio** (ADR-0006). Cada serviço acessa apenas o seu schema.
+- **Autenticação centralizada no gateway** (ADR-0007): o Serviço de Contas emite JWT de curta duração; o gateway valida o token e injeta `X-User-Id` nas requisições aos demais serviços.
+- **Biblioteca de integridade compartilhada** (ADR-0009): hash, carimbo de tempo e assinatura dos artefatos; o Serviço de Registros usa a mesma biblioteca para verificar.
+- **Captura executada no servidor** (ADR-0010), em ambiente isolado, e escalada separadamente (ADR-0003).
+- **Créditos**: reservados ao iniciar o registro e debitados somente na conclusão; falha libera a reserva (ADR-0011).
+- **Pagamentos** via Mercado Pago ou Pix próprio, com confirmação por webhook (ADR-0008).
+- **Notificações** por fila de tarefas, consumida pelo Serviço de Notificações (ADR-0012).
+- **Usuários**: `COMMON` e `LAWYER` na primeira versão; `COMPANY` previsto para depois (D1).
+- **Pacotes de créditos**: catálogo configurável, sem nova implantação para novos pacotes (D2).
+
+Serviços e estado atual:
+
+| Serviço | Pasta | Estado |
+|---|---|---|
+| Contas | `apps/accounts` | Implementado (REQ-01, 03, 04) |
+| Registros e Relatórios | `apps/records` | Implementado parcialmente (REQ-12, 13) |
+| API Gateway | `apps/api-gateway` | Implementado (proxy + validação de JWT) |
+| Frontend | `apps/web` | Implementado para os requisitos atuais; páginas de créditos são estáticas |
+| Captura | `apps/capture` | Pasta vazia |
+| Créditos e Pagamentos | `apps/credits` | Pasta vazia |
+| Notificações | `apps/notifications` | Pasta vazia |
+| Biblioteca de Integridade | `packages/integrity` | Pasta vazia |
+| Contratos compartilhados | `packages/contracts` | Pasta vazia |
+| Código compartilhado | `packages/shared` | Pasta vazia |
+
+## 4. Estrutura do monorepo
+
+```text
+.
+├── apps/
+│   ├── accounts/       # NestJS — cadastro, login, logout, JWT
+│   ├── records/        # NestJS — listagem e detalhe de registros
+│   ├── api-gateway/    # NestJS — proxy e autenticação centralizada
+│   ├── web/            # Next.js (App Router) — interface
+│   ├── capture/        # vazio
+│   ├── credits/        # vazio
+│   └── notifications/  # vazio
+├── packages/           # contracts, integrity, shared (vazios)
+├── database/migrations # vazio (PostgreSQL previsto na ADR-0006)
+├── infrastructure/     # docker, nginx, rabbitmq (vazios)
+├── docs/               # ADRs, decisões D1/D2, diagramas, contribuição
+├── scripts/create-env.cjs
+├── pnpm-workspace.yaml
+└── package.json
+```
+
+## 5. Como rodar
+
+Pré-requisitos: **Node.js LTS 26** e **pnpm 12.18.0**.
+
+```bash
+pnpm install
+node ./scripts/create-env.cjs   # cria .env na raiz e em apps/accounts (falha se já existirem)
+pnpm dev
+```
+
+Portas padrão:
+
+| Processo | Porta | Variável |
+|---|---|---|
+| Web (Next.js) | 3000 | — |
+| Serviço de Contas | 3001 | `ACCOUNTS_SERVICE_PORT` |
+| Serviço de Registros | 3002 | `RECORDS_SERVICE_PORT` |
+| API Gateway | 3009 | `API_GATEWAY_SERVICE_PORT` |
+
+Login de demonstração (seed): `joao@example.com` / `000000`.
+
+Atenção: o script raiz `pnpm dev` executa `start:dev` em todos os workspaces, mas **`apps/web` não possui esse script** (ele usa `dev`). Para subir tudo, rode o backend com `pnpm dev` e o frontend em outro terminal com:
+
+```bash
+pnpm --filter web dev
+```
+
+Outros comandos:
+
+```bash
+pnpm build          # build de todos os workspaces
+pnpm lint           # oxlint na raiz
+pnpm format         # prettier --write
+pnpm format:check   # prettier --check
+
+pnpm --filter accounts test
+pnpm --filter accounts test:e2e
+pnpm --filter records test
+pnpm --filter records test:e2e
+pnpm --filter api-gateway test
+pnpm --filter api-gateway test:e2e
+```
+
+Variáveis de ambiente (ver `env.example`):
+
+- `ACCOUNTS_SERVICE_PORT`, `RECORDS_SERVICE_PORT`, `API_GATEWAY_SERVICE_PORT`
+- `FRONTEND_URL` (lida pelos serviços Nest para CORS)
+- `NEXT_PUBLIC_API_URL` (lida pelo Next; padrão `http://localhost:3009`)
+
+Os scripts dos serviços Nest carregam `../../.env` via `--env-file`; o Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
+
+## 6. Gerenciamento de dependências
+
+- **pnpm workspaces** (`pnpm-workspace.yaml`): cada app tem seu próprio `package.json`, `node_modules` e dependências declaradas.
+- O lockfile é único (`pnpm-lock.yaml`) e tem um importer por app.
+- Adicione dependências sempre com filtro, para não vazar para outros serviços:
+
+```bash
+pnpm --filter accounts add <pacote>
+pnpm --filter records add -D <pacote>
+pnpm --filter web add <pacote>
+```
+
+- A raiz contém apenas ferramentas de desenvolvimento (`prettier`, `oxlint`). Não coloque dependências de runtime dos serviços na raiz.
+- Ainda não há dependências internas entre workspaces. Quando `packages/*` forem criados, use `"workspace:*"`.
+
+## 7. Convenções de código
+
+### Geral
+
+- **ESM em todo o projeto**: imports relativos terminam em `.js` (ex.: `./auth.service.js`).
+- Não use `__dirname`; use `import.meta.dirname`.
+- Testes usam **Vitest** (`vi.fn()`, não `jest.fn()`).
+- Mantenha a lógica de negócio isolada da infraestrutura, como já feito nos serviços atuais: controllers finos, services com regras, repositórios atrás de interfaces e tokens de injeção.
+- Não introduza bibliotecas novas sem necessidade; os apps NestJS são novos e têm pacotes first-party (consulte os links em `apps/*/AGENTS.md`).
+
+### Serviços NestJS
+
+- Padrão atual: `Controller` → `Service` → interface de repositório (`@Inject(TOKEN)`) → implementação.
+- DTOs de entrada têm validação própria (ex.: `static create()` que retorna `undefined`/erro).
+- Erros HTTP são lançados com exceções do Nest (`BadRequestException`, `UnauthorizedException`, `NotFoundException`).
+- A aplicação é ESM; mantenha `"type": "module"` e os imports com `.js`.
+- Versões: NestJS 12, TypeScript 6, Vitest 4.
+
+### Frontend
+
+- **Next.js 16** com App Router e React 19. Essa versão tem mudanças em relação ao conhecimento comum: leia `node_modules/next/dist/docs/` antes de escrever código.
+- Páginas que usam hooks/eventos começam com `'use client'`.
+- Chamadas HTTP passam por `apps/web/src/lib/api.ts`, que adiciona `Authorization: Bearer <token>` a partir do `localStorage`.
+- O bloco `BEGIN:nextjs-agent-rules` em `apps/web/AGENTS.md` é gerado pelo `next dev`; não o remova.
+
+## 8. Regras de domínio e limites entre serviços
+
+- **Não acesse dados de outro domínio diretamente.** Cada serviço só pode usar o seu schema (ADR-0006). Integrações entre serviços devem passar por HTTP/API ou pela biblioteca compartilhada prevista.
+- **O gateway é o ponto de autenticação.** Serviços a jusante confiam no header `X-User-Id` injetado pelo gateway. Nunca aceite `X-User-Id` vindo diretamente do cliente.
+- O Serviço de Contas emite o JWT no login e revoga o `jti` no logout. O gateway valida chamando `POST /auth/verify`.
+- **Registros são sempre escopados ao usuário**: listagem filtra por `userId`; detalhe de registro de outro usuário responde 404; ausência de `X-User-Id` responde 401.
+- **Captura** deve rodar no servidor (ADR-0010), gerar hash/carimbo/assinatura via biblioteca de integridade (ADR-0009) e armazenar de forma imutável.
+- **Créditos** não podem ser debitados em caso de falha: reserve no início, debite na conclusão e libere a reserva em falha (ADR-0011).
+- **Pagamentos** só liberam saldo após webhook do provedor (ADR-0008). Nunca armazene dados de cartão.
+- **Notificações** não podem bloquear captura ou pagamento; use fila (ADR-0012).
+- Novos tipos de usuário e novos pacotes devem ser dados/configuração, não mudanças estruturais (D1/D2).
+
+## 9. Dívidas técnicas e armadilhas conhecidas
+
+O README registra dívidas em ADR-0001 (segurança), ADR-0006 (banco) e ADR-0007 (autenticação). No código:
+
+- A persistência é **mockada em JSON**: `apps/accounts/database/seed.json` e `apps/records/database/seed.json`.
+- O repositório de contas mantém os dados **em memória** após o boot; contas criadas em runtime são perdidas ao reiniciar. Não há escrita no arquivo.
+- O `ConcretePasswordHasher` atual é um **placeholder** (compara texto puro). O seed usa senhas em texto puro. Não trate isso como segurança de produção; a implementação real (Argon2/bcrypt) é dívida da ADR-0001.
+- O repositório de registros carrega o seed em memória; a paginação é feita antes do filtro por usuário/status e o `total` retornado é o tamanho da página filtrada. Ao mexer em REQ-12, alinhe com o diagrama (filtro antes de paginar, ordenação por `startedAt` decrescente e total correto).
+- O gateway implementa a validação de token, mas a ADR-0007 ainda é considerada desvio/dívida no README; não amplie o acoplamento sem necessidade.
+- Não há migrations, banco PostgreSQL, fila, biblioteca de integridade nem armazenamento de artefatos. As pastas existem vazias para a evolução prevista.
+- `database/migrations` e `infrastructure` estão vazios; não invente uma stack de infraestrutura sem consultar as ADRs e o usuário.
+
+## 10. Fluxo para implementar um requisito
+
+1. Localize o requisito nos diagramas (`docs/diagrams/fluxo-req-XX.md` e `sequencia-req-XX.md`) e as ADRs relacionadas.
+2. Identifique o serviço dono do domínio. Não implemente regra de um domínio dentro de outro serviço.
+3. Modele atrás de interfaces quando houver persistência/integração externa; mantenha a lógica testável.
+4. Escreva/atualize testes unitários e e2e com Vitest.
+5. Atualize diagramas e documentação se o comportamento ou o contrato mudar.
+6. Rode lint, testes e build do workspace afetado.
+7. Faça commits pequenos seguindo `docs/CONTRIBUTING.md`.
+
+## 11. Commits
+
+Conventional Commits, mensagens em inglês, imperativo, escopo quando houver módulo identificável, título preferencialmente até 72 caracteres:
+
+```text
+feat(auth): implement user authentication
+fix(records): filter records before pagination
+test(accounts): add logout e2e coverage
+docs(adr): update authentication decision
+```
+
+Um commit por alteração lógica. Não use mensagens genéricas como `update` ou `fixes`.
+
+## 12. O que não fazer
+
+- Não commite `.env` nem segredos.
+- Não adicione dependências de runtime na raiz.
+- Não acesse o schema de outro serviço.
+- Não confie em headers de identidade enviados pelo cliente.
+- Não substitua mocks por infraestrutura real sem uma decisão explícita (ADR ou pedido do usuário).
+- Não remova ou reescreva os `AGENTS.md` dos apps; eles contêm avisos de versão importantes.
