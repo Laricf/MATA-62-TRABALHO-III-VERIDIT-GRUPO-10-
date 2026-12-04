@@ -40,6 +40,13 @@ export const routes = {
       gateway: `http://localhost:${API_GATEWAY_SERVICE_PORT}/auth/login`,
     },
   },
+  records: {
+    $: 'records',
+    destinyPort: RECORDS_SERVICE_PORT,
+    gatewayPort: API_GATEWAY_SERVICE_PORT,
+    destiny: `http://localhost:${RECORDS_SERVICE_PORT}/records`,
+    gateway: `http://localhost:${API_GATEWAY_SERVICE_PORT}/records`,
+  },
 } as const;
 
 // api-gateway-host

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { GatewayController } from './gateway.controller.js';
 import { AuthController } from './auth/auth.controller.js';
+import { RecordsController } from './records/records.controller.js';
 import { HttpModule } from '@nestjs/axios';
 import { APP_FILTER } from '@nestjs/core';
 import { GatewayExceptionFilter } from './gateway-exception.filter.js';
@@ -17,15 +18,21 @@ if (!jwtSecret || jwtSecret.length < 32) {
   throw new Error('JWT_SECRET ausente ou fraco (mín. 32 caracteres)');
 }
 
+const configuredHttpTimeout = Number(process.env.HTTP_TIMEOUT_MS ?? 5000);
+const httpTimeout =
+  Number.isFinite(configuredHttpTimeout) && configuredHttpTimeout > 0
+    ? configuredHttpTimeout
+    : 5000;
+
 @Module({
   imports: [
-    HttpModule,
+    HttpModule.register({ timeout: httpTimeout }),
     JwtModule.register({
       secret: jwtSecret,
       signOptions: { expiresIn: '1h' },
     }),
   ],
-  controllers: [GatewayController, AuthController],
+  controllers: [GatewayController, AuthController, RecordsController],
   providers: [
     { provide: APP_FILTER, useClass: GatewayExceptionFilter },
     { provide: TokenVerificator, useClass: TokenVerificatorService },

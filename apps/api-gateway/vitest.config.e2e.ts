@@ -6,6 +6,9 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
-    passWithNoTests: true,
+    env: {
+      JWT_SECRET: 'segredo-apenas-para-testes-e2e-do-gateway-0123456789',
+      HTTP_TIMEOUT_MS: '200',
+    },
   },
 });

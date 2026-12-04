@@ -1,0 +1,127 @@
+import { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { Test } from '@nestjs/testing';
+import nock from 'nock';
+import request from 'supertest';
+import { configureApp } from '../src/app.config.js';
+import { GatewayModule } from '../src/infra/gateway.module.js';
+
+const accountsUrl = 'http://localhost:3001';
+const recordsUrl = 'http://localhost:3002';
+
+let app: INestApplication;
+let jwt: JwtService;
+
+beforeAll(async () => {
+  const module = await Test.createTestingModule({ imports: [GatewayModule] }).compile();
+  jwt = module.get(JwtService);
+  app = module.createNestApplication();
+  configureApp(app);
+  await app.init();
+});
+
+afterEach(() => nock.cleanAll());
+afterAll(async () => {
+  await app.close();
+});
+
+function signToken(overrides: Partial<{ sub: string; jti: string }> = {}) {
+  return jwt.sign({
+    sub: overrides.sub ?? 'user-1',
+    email: 'user@example.com',
+    type: 0,
+    jti: overrides.jti ?? 'token-id',
+  });
+}
+
+describe('API Gateway (e2e)', () => {
+  it('GET /health', async () => {
+    await request(app.getHttpServer()).get('/health').expect(200, { health: 'ok' });
+  });
+
+  it('POST /auth/login proxies to accounts', async () => {
+    const body = { email: 'joao@example.com', password: '000000' };
+    const destiny = nock(accountsUrl)
+      .post('/auth/login', body)
+      .reply(200, {
+        accessToken: 'accounts-token',
+        accountResponseDto: { id: 'user-1', email: body.email },
+      });
+
+    const res = await request(app.getHttpServer()).post('/auth/login').send(body).expect(200);
+
+    expect(res.body.accessToken).toBe('accounts-token');
+    expect(destiny.isDone()).toBe(true);
+  });
+
+  it('POST /accounts proxies to accounts', async () => {
+    const body = { name: 'João', email: 'joao@example.com', password: '000000' };
+    const destiny = nock(accountsUrl).post('/accounts', body).reply(201, { id: 'user-1' });
+
+    const res = await request(app.getHttpServer()).post('/accounts').send(body).expect(201);
+
+    expect(res.body).toEqual({ id: 'user-1' });
+    expect(destiny.isDone()).toBe(true);
+  });
+
+  it('POST /auth/logout revokes the token', async () => {
+    const token = signToken({ jti: 'logout-token' });
+
+    await request(app.getHttpServer())
+      .post('/auth/logout')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post('/auth/logout')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+  });
+
+  it('GET /records requires a token', async () => {
+    await request(app.getHttpServer()).get('/records?page=1').expect(401);
+  });
+
+  it('GET /records proxies the list and injects X-User-Id', async () => {
+    const destiny = nock(recordsUrl)
+      .get('/records')
+      .query({ page: '1', pageSize: '10' })
+      .matchHeader('x-user-id', 'user-1')
+      .reply(200, { items: [], page: 1, pageSize: 10, total: 0 });
+
+    const res = await request(app.getHttpServer())
+      .get('/records?page=1&pageSize=10')
+      .set('Authorization', `Bearer ${signToken()}`)
+      .set('X-User-Id', 'attacker')
+      .expect(200);
+
+    expect(res.body).toEqual({ items: [], page: 1, pageSize: 10, total: 0 });
+    expect(destiny.isDone()).toBe(true);
+  });
+
+  it('GET /records/:recordId proxies the detail', async () => {
+    const destiny = nock(recordsUrl)
+      .get('/records/record-0000')
+      .matchHeader('x-user-id', 'user-1')
+      .reply(200, { recordId: 'record-0000' });
+
+    const res = await request(app.getHttpServer())
+      .get('/records/record-0000')
+      .set('Authorization', `Bearer ${signToken()}`)
+      .expect(200);
+
+    expect(res.body).toEqual({ recordId: 'record-0000' });
+    expect(destiny.isDone()).toBe(true);
+  });
+
+  it('responds to CORS preflight from the frontend', async () => {
+    const res = await request(app.getHttpServer())
+      .options('/auth/login')
+      .set('Origin', 'http://localhost:3000')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'Authorization, Content-Type')
+      .expect(204);
+
+    expect(res.headers['access-control-allow-origin']).toBe('http://localhost:3000');
+  });
+});

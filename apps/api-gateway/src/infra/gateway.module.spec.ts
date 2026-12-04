@@ -1,9 +1,9 @@
-import { INestApplication } from "@nestjs/common";
-import { Test } from "@nestjs/testing"
-import { JwtService } from "@nestjs/jwt";
-import { GatewayModule } from "./gateway.module.js";
-import request from 'supertest'
-import nock from 'nock'
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { JwtService } from '@nestjs/jwt';
+import { GatewayModule } from './gateway.module.js';
+import request from 'supertest';
+import nock from 'nock';
 
 let app: INestApplication;
 let jwt: JwtService;
@@ -19,27 +19,20 @@ afterEach(() => nock.cleanAll());
 afterAll(() => app.close());
 
 it('should return ok when GET /health', async () => {
-  const res = await request(app.getHttpServer())
-    .get('/health')
-    .expect(200, {
-      health: 'ok'
-    }); // isso é um DTO, tratar como tal, criando um arquivo para ele
+  const res = await request(app.getHttpServer()).get('/health').expect(200, {
+    health: 'ok',
+  }); // isso é um DTO, tratar como tal, criando um arquivo para ele
 
   expect(res.status).toBe(200);
   expect(res.body).toEqual({
-    health: 'ok'
-  })
+    health: 'ok',
+  });
 });
 
 it('should -> host:gateway_port/auth/login to host:users_port/user/login', async () => {
-  const destiny = nock('http://localhost:3001/')
-    .post('/auth/login', {})
-    .reply(200, {});
+  const destiny = nock('http://localhost:3001/').post('/auth/login', {}).reply(200, {});
 
-  await request(app.getHttpServer())
-    .post('/auth/login')
-    .send({})
-    .expect(200, {});
+  await request(app.getHttpServer()).post('/auth/login').send({}).expect(200, {});
 
   expect(destiny.isDone()).toBe(true);
 });
@@ -49,8 +42,7 @@ it('should -> host:gateway_port/auth/login to host:users_port/user/login with er
     .post('/auth/login', {})
     .reply(401, { statusCode: 401, message: 'Unauthorized' });
 
-  const res = await request(app.getHttpServer())
-    .post('/auth/login').send({})
+  const res = await request(app.getHttpServer()).post('/auth/login').send({});
 
   expect(res.status).toBe(401);
   expect(destiny.isDone()).toBe(true);
@@ -74,9 +66,7 @@ it('should propagate registration errors from the users service', async () => {
     .post('/accounts', {})
     .reply(409, { statusCode: 409, message: 'Email already in use!' });
 
-  const res = await request(app.getHttpServer())
-    .post('/accounts')
-    .send({});
+  const res = await request(app.getHttpServer()).post('/accounts').send({});
 
   expect(res.status).toBe(409);
   expect(res.body.message).toBe('Email already in use!');
@@ -164,8 +154,69 @@ it('should propagate registration errors from the users service', async () => {
 //   expect(destiny.isDone()).toBe(true);
 // });
 
+describe('records proxy', () => {
+  const signToken = () =>
+    jwt.sign({
+      sub: 'user-1',
+      email: 'user@email.com',
+      type: 0,
+      jti: 'records-token-id',
+    });
+
+  it('should proxy the list, forward query params and inject X-User-Id', async () => {
+    const destiny = nock('http://localhost:3002')
+      .get('/records')
+      .query({ page: '1', pageSize: '10' })
+      .matchHeader('x-user-id', 'user-1')
+      .reply(200, { items: [], page: 1, pageSize: 10, total: 0 });
+
+    const res = await request(app.getHttpServer())
+      .get('/records?page=1&pageSize=10')
+      .set('Authorization', `Bearer ${signToken()}`)
+      .set('X-User-Id', 'attacker')
+      .expect(200);
+
+    expect(res.body).toEqual({ items: [], page: 1, pageSize: 10, total: 0 });
+    expect(destiny.isDone()).toBe(true);
+  });
+
+  it('should proxy the record detail', async () => {
+    const destiny = nock('http://localhost:3002')
+      .get('/records/record-0000')
+      .matchHeader('x-user-id', 'user-1')
+      .reply(200, { recordId: 'record-0000' });
+
+    const res = await request(app.getHttpServer())
+      .get('/records/record-0000')
+      .set('Authorization', `Bearer ${signToken()}`)
+      .expect(200);
+
+    expect(res.body).toEqual({ recordId: 'record-0000' });
+    expect(destiny.isDone()).toBe(true);
+  });
+
+  it('should propagate not found errors from the records service', async () => {
+    const destiny = nock('http://localhost:3002')
+      .get('/records/missing')
+      .matchHeader('x-user-id', 'user-1')
+      .reply(404, { statusCode: 404, message: 'Não Encontrado' });
+
+    const res = await request(app.getHttpServer())
+      .get('/records/missing')
+      .set('Authorization', `Bearer ${signToken()}`);
+
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe('Não Encontrado');
+    expect(destiny.isDone()).toBe(true);
+  });
+
+  it('should return 401 without a token', async () => {
+    await request(app.getHttpServer()).get('/records?page=1').expect(401);
+  });
+});
+
 describe('POST /auth/logout', () => {
-  const signToken = () => jwt.sign({ sub: '1', email: 'user@email.com', type: 'admin', jti: 'token-id' });
+  const signToken = () => jwt.sign({ sub: '1', email: 'user@email.com', type: 0, jti: 'token-id' });
 
   it('should revoke the token and reject it on the next request', async () => {
     const token = signToken();

@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { configureApp } from './app.config.js';
 import { GatewayModule } from './infra/gateway.module.js';
 
 async function bootstrap() {
@@ -7,10 +8,7 @@ async function bootstrap() {
   const PORT = Number.isInteger(configuredPort) && configuredPort > 0 ? configuredPort : 3009;
 
   const app = await NestFactory.create(GatewayModule);
-  app.enableCors({
-    origin: process.env.FRONTEND_URL ?? 'http://localhost:3000',
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  });
+  configureApp(app);
   await app.listen(PORT);
 
   Logger.log(`gateway service running on ${PORT}`);
