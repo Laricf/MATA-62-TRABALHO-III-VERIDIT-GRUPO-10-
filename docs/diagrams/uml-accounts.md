@@ -178,3 +178,5 @@ classDiagram
 7. As portas `PasswordResetTokenRepository`, `PasswordResetTokenGenerator` e `PasswordResetNotifier` existem apenas como preparação para a Fase 3; nenhuma implementação ou rota está registrada ainda.
 8. A persistência em arquivos JSON é provisória e pressupõe, nesta etapa, uma execução controlada com uma única instância da aplicação.
 9. Os DTOs de saída (`AccountResponseDto` e `AuthResponseDto`) são classes puras, apenas com dados, seguindo o padrão dos demais serviços.
+10. `POST /auth/login` ainda responde 201 (padrão do Nest para POST); a Fase 2 prevê `@HttpCode(200)`.
+11. `domain/password-policy.ts` e `WeakPassword` existem, mas a política ainda não é aplicada no `CreateAccountService`; isso entra na Fase 2.

@@ -44,6 +44,7 @@ Estilo: **arquitetura baseada em serviços** (ADR-0005).
 - **Pagamentos** via Mercado Pago ou Pix próprio, com confirmação por webhook (ADR-0008).
 - **Notificações** por fila de tarefas, consumida pelo Serviço de Notificações (ADR-0012).
 - **Usuários**: `COMMON` e `LAWYER` na primeira versão; `COMPANY` previsto para depois (D1).
+- **Tipos de conta**: registro declarativo em `apps/accounts/src/domain/account-type.ts` (`UserType`: `COMMON = 0`, `LAWYER = 1`). A entrada usa o nome (`"COMMON"`/`"LAWYER"`) e a resposta usa o código numérico; campos específicos ficam em `Account.attributes`, com `oab` como getter de compatibilidade. Para incluir um tipo, atualize o enum, `ACCOUNT_TYPE_DEFINITIONS` e o DTO/controller; entidade, repositório e serviços de aplicação não mudam.
 - **Pacotes de créditos**: catálogo configurável, sem nova implantação para novos pacotes (D2).
 
 Serviços e estado atual:
@@ -151,7 +152,7 @@ Variáveis de ambiente (ver `env.example`):
 - `JWT_EXPIRATION` (segundos; lida pelo Serviço de Contas)
 - `HTTP_TIMEOUT_MS` (timeout das chamadas do gateway aos serviços internos; padrão 5000 ms)
 
-O gateway lê `JWT_SECRET` do `.env` da raiz e falha no boot se ele estiver ausente ou tiver menos de 32 caracteres. O Serviço de Contas carrega `../../.env` e, opcionalmente, `apps/accounts/.env` (apenas sobrescritas locais), de modo que `JWT_SECRET` não precisa ser duplicado. Os scripts de desenvolvimento dos serviços Nest carregam `../../.env` via `--env-file` do Nest CLI; os `start:prod` usam `node --env-file=../../.env dist/main`. O Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
+O gateway e o Serviço de Contas leem `JWT_SECRET` do `.env` da raiz e falham no boot se ele estiver ausente ou tiver menos de 32 caracteres. O Serviço de Contas carrega `../../.env` e, opcionalmente, `apps/accounts/.env` (apenas sobrescritas locais), de modo que `JWT_SECRET` não precisa ser duplicado. No Contas, os scripts usam `--env-file=../../.env --env-file=.env` (`nest start ...` em desenvolvimento e `node ... dist/main` em produção). No gateway, os scripts usam `--env-file=../../.env`; o `start:prod` do Serviço de Registros ainda passa `--env-file` depois do script e não carrega o arquivo. O Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
 
 ## 6. Gerenciamento de dependências
 
@@ -165,7 +166,7 @@ pnpm --filter records add -D <pacote>
 pnpm --filter web add <pacote>
 ```
 
-- A raiz contém apenas ferramentas de desenvolvimento (`prettier`, `oxlint`). Não coloque dependências de runtime dos serviços na raiz.
+- A raiz contém apenas ferramentas de desenvolvimento (`prettier`, `oxlint`, `oxlint-tsgolint`). Não coloque dependências de runtime dos serviços na raiz.
 - Ainda não há dependências internas entre workspaces. Quando `packages/*` forem criados, use `"workspace:*"`.
 
 ## 7. Convenções de código
@@ -181,7 +182,7 @@ pnpm --filter web add <pacote>
 ### Serviços NestJS
 
 - Padrão atual (ver `apps/accounts`): `Controller` → serviço de aplicação (`application/`) → porta abstrata (`domain/outbound-ports.ts`) → implementação (`infra/`). As portas são classes abstratas injetadas pelo próprio tipo, sem `@Inject(Symbol)`.
-- DTOs de entrada usam `class-validator` + `class-transformer` com `ValidationPipe` global (`whitelist: true`).
+- DTOs de entrada usam `class-validator` + `class-transformer` com `ValidationPipe` global (`whitelist: true`, `transform: true`).
 - Serviços de aplicação lançam erros de domínio; um filtro global mapeia esses erros para HTTP. Exceções do Nest continuam válidas na infraestrutura.
 - A aplicação é ESM; mantenha `"type": "module"` e os imports com `.js`.
 - Versões: NestJS 12, TypeScript 6, Vitest 4.
@@ -209,16 +210,19 @@ pnpm --filter web add <pacote>
 
 O README registra dívidas em ADR-0001 (segurança), ADR-0006 (banco) e ADR-0007 (autenticação). No código:
 
-- A persistência é **mockada em JSON**: `apps/accounts/database/seed.json` e `apps/records/database/seed.json`.
+- A persistência é **mockada em JSON**: `apps/accounts/database/seed.json` e `apps/records/database/seed.json`. O antigo `apps/accounts/accounts.json` não era lido e foi removido.
 - O repositório de contas mantém os dados **em memória** após o boot; contas criadas em runtime são perdidas ao reiniciar. Não há escrita no arquivo.
 - O `PlaceholderPasswordHasher` atual é um **placeholder** (compara texto puro). O seed usa senhas em texto puro. Não trate isso como segurança de produção; a implementação real (Argon2/bcrypt) é dívida da ADR-0001 e entra na Fase 2.
+- `POST /auth/login` ainda responde **201** porque o controller não define `@HttpCode(200)`; a correção para 200 está prevista na Fase 2.
+- `domain/password-policy.ts` e `WeakPassword` já existem, mas `CreateAccountService` ainda não aplica `passwordStrengthErrors`; o cadastro aceita senha fraca até a Fase 2.
+- `domain/password-reset.ts` e as portas `PasswordResetTokenRepository`, `PasswordResetTokenGenerator` e `PasswordResetNotifier` são apenas preparação para a Fase 3; não há implementações nem rotas.
 - O repositório de registros carrega o seed em memória; a paginação é feita antes do filtro por usuário/status e o `total` retornado é o tamanho da página filtrada. Ao mexer em REQ-12, alinhe com o diagrama (filtro antes de paginar, ordenação por `startedAt` decrescente e total correto).
 - A listagem do Serviço de Registros serializa `_items` em vez de `items` (o getter de `PaginatedResult` não entra no JSON), enquanto o frontend espera `data.items`. O gateway repassa o corpo como está; alinhar esse contrato em `apps/records`/`apps/web` numa etapa futura.
 - O gateway valida o JWT localmente e revoga tokens em memória. A lista de revogados é perdida no restart e não é compartilhada entre instâncias; isso é dívida técnica aceita por enquanto.
 - O `apps/api-gateway/src/routes.ts` ainda tem metadados mortos e comentários (ex.: `logout.gateway` aponta para `/auth/login`); limpar depois.
 - O gateway não retenta chamadas com falha. Falhas de conexão com o upstream respondem 503, timeouts respondem 504 e demais erros sem resposta 502; erros com resposta preservam o status original. O timeout é configurável por `HTTP_TIMEOUT_MS` (padrão 5000 ms).
 - O Serviço de Contas já foi limpo: não mantém `POST /auth/logout`, `POST /auth/verify`, `AuthGuard` nem repositório de revogação. Ele está organizado em `domain/`, `application/` e `infra/`, com portas abstratas e `class-validator`.
-- O `start:prod` do Serviço de Contas já usa a ordem correta (`node --env-file=../../.env dist/main`), assim como o do gateway. `JWT_SECRET` vem do `.env` da raiz; o `.env` de `apps/accounts` só contém sobrescritas locais.
+- O `start:prod` do Serviço de Contas usa a ordem correta (`node --env-file=../../.env --env-file=.env dist/main`); o do gateway também (`node --env-file=../../.env dist/main`). `JWT_SECRET` vem do `.env` da raiz; o `.env` de `apps/accounts` só contém sobrescritas locais.
 - Não há migrations, banco PostgreSQL, fila, biblioteca de integridade nem armazenamento de artefatos. As pastas existem vazias para a evolução prevista.
 - `database/migrations` e `infrastructure` estão vazios; não invente uma stack de infraestrutura sem consultar as ADRs e o usuário.
 
