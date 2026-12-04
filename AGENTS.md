@@ -12,7 +12,7 @@ Este repositório é o **Trabalho III**: implementação de 30% do sistema, cobr
 | --------- | --------------------------------- | --------------- |
 | REQ-01    | Cadastrar usuário                 | `apps/accounts` |
 | REQ-03    | Logar no sistema                  | `apps/accounts` |
-| REQ-04    | Sair do sistema                   | `apps/accounts` |
+| REQ-04    | Sair do sistema                   | `apps/api-gateway` |
 | REQ-12    | Listar registros realizados       | `apps/records`  |
 | REQ-13    | Visualizar detalhes dos registros | `apps/records`  |
 
@@ -50,7 +50,7 @@ Serviços e estado atual:
 
 | Serviço                   | Pasta                | Estado                                                                                      |
 | ------------------------- | -------------------- | ------------------------------------------------------------------------------------------- |
-| Contas                    | `apps/accounts`      | Implementado (REQ-01, 03, 04); ainda mantém logout/verify legados, a remover                |
+| Contas                    | `apps/accounts`      | Implementado (REQ-01, 03); emite JWT e não valida token nem faz logout                     |
 | Registros e Relatórios    | `apps/records`       | Implementado parcialmente (REQ-12, 13)                                                      |
 | API Gateway               | `apps/api-gateway`   | Implementado (login, cadastro, logout, verificação local de JWT, proxy de records e health) |
 | Frontend                  | `apps/web`           | Implementado para os requisitos atuais; páginas de créditos são estáticas                   |
@@ -79,7 +79,7 @@ O gateway não serve o frontend; o Next roda separadamente na porta 3000. Nas ro
 ```text
 .
 ├── apps/
-│   ├── accounts/       # NestJS — cadastro, login e emissão de JWT (logout/verify legados)
+│   ├── accounts/       # NestJS — cadastro, login e emissão de JWT (domain/application/infra)
 │   ├── records/        # NestJS — listagem e detalhe de registros
 │   ├── api-gateway/    # NestJS — autenticação centralizada, logout e health
 │   ├── web/            # Next.js (App Router) — interface
@@ -180,9 +180,9 @@ pnpm --filter web add <pacote>
 
 ### Serviços NestJS
 
-- Padrão atual: `Controller` → `Service` → interface de repositório (`@Inject(TOKEN)`) → implementação.
-- DTOs de entrada têm validação própria (ex.: `static create()` que retorna `undefined`/erro).
-- Erros HTTP são lançados com exceções do Nest (`BadRequestException`, `UnauthorizedException`, `NotFoundException`).
+- Padrão atual (ver `apps/accounts`): `Controller` → serviço de aplicação (`application/`) → porta abstrata (`domain/outbound-ports.ts`) → implementação (`infra/`). As portas são classes abstratas injetadas pelo próprio tipo, sem `@Inject(Symbol)`.
+- DTOs de entrada usam `class-validator` + `class-transformer` com `ValidationPipe` global (`whitelist: true`).
+- Serviços de aplicação lançam erros de domínio; um filtro global mapeia esses erros para HTTP. Exceções do Nest continuam válidas na infraestrutura.
 - A aplicação é ESM; mantenha `"type": "module"` e os imports com `.js`.
 - Versões: NestJS 12, TypeScript 6, Vitest 4.
 
@@ -197,7 +197,7 @@ pnpm --filter web add <pacote>
 
 - **Não acesse dados de outro domínio diretamente.** Cada serviço só pode usar o seu schema (ADR-0006). Integrações entre serviços devem passar por HTTP/API ou pela biblioteca compartilhada prevista.
 - **O gateway é o ponto de autenticação.** Ele valida o JWT localmente (`HS256`) e mantém a lista de `jti` revogados. Serviços a jusante devem confiar no header `X-User-Id` injetado pelo gateway; nunca aceite `X-User-Id` vindo diretamente do cliente. O gateway já repassa esse header para o Serviço de Registros.
-- O Serviço de Contas emite o JWT no login. O logout e a revogação do `jti` estão no gateway; os endpoints `/auth/logout` e `/auth/verify` que ainda existem no Contas são legados e devem ser removidos numa etapa futura.
+- O Serviço de Contas apenas emite o JWT no login (`POST /auth/login`). O logout e a revogação do `jti` estão no gateway; o Contas não possui `/auth/logout`, `/auth/verify`, `AuthGuard` nem `TokenRepository`.
 - **Registros são sempre escopados ao usuário**: listagem filtra por `userId`; detalhe de registro de outro usuário responde 404; ausência de `X-User-Id` responde 401.
 - **Captura** deve rodar no servidor (ADR-0010), gerar hash/carimbo/assinatura via biblioteca de integridade (ADR-0009) e armazenar de forma imutável.
 - **Créditos** não podem ser debitados em caso de falha: reserve no início, debite na conclusão e libere a reserva em falha (ADR-0011).
@@ -211,13 +211,13 @@ O README registra dívidas em ADR-0001 (segurança), ADR-0006 (banco) e ADR-0007
 
 - A persistência é **mockada em JSON**: `apps/accounts/database/seed.json` e `apps/records/database/seed.json`.
 - O repositório de contas mantém os dados **em memória** após o boot; contas criadas em runtime são perdidas ao reiniciar. Não há escrita no arquivo.
-- O `ConcretePasswordHasher` atual é um **placeholder** (compara texto puro). O seed usa senhas em texto puro. Não trate isso como segurança de produção; a implementação real (Argon2/bcrypt) é dívida da ADR-0001.
+- O `PlaceholderPasswordHasher` atual é um **placeholder** (compara texto puro). O seed usa senhas em texto puro. Não trate isso como segurança de produção; a implementação real (Argon2/bcrypt) é dívida da ADR-0001 e entra na Fase 2.
 - O repositório de registros carrega o seed em memória; a paginação é feita antes do filtro por usuário/status e o `total` retornado é o tamanho da página filtrada. Ao mexer em REQ-12, alinhe com o diagrama (filtro antes de paginar, ordenação por `startedAt` decrescente e total correto).
 - A listagem do Serviço de Registros serializa `_items` em vez de `items` (o getter de `PaginatedResult` não entra no JSON), enquanto o frontend espera `data.items`. O gateway repassa o corpo como está; alinhar esse contrato em `apps/records`/`apps/web` numa etapa futura.
 - O gateway valida o JWT localmente e revoga tokens em memória. A lista de revogados é perdida no restart e não é compartilhada entre instâncias; isso é dívida técnica aceita por enquanto.
 - O `apps/api-gateway/src/routes.ts` ainda tem metadados mortos e comentários (ex.: `logout.gateway` aponta para `/auth/login`); limpar depois.
 - O gateway não retenta chamadas com falha. Falhas de conexão com o upstream respondem 503, timeouts respondem 504 e demais erros sem resposta 502; erros com resposta preservam o status original. O timeout é configurável por `HTTP_TIMEOUT_MS` (padrão 5000 ms).
-- O Serviço de Contas ainda mantém `POST /auth/logout`, `POST /auth/verify`, `AuthGuard` e repositório de revogação, contrariando a decisão de ser somente emissor. A limpeza será feita em etapa futura, sem alterar o gateway.
+- O Serviço de Contas já foi limpo: não mantém `POST /auth/logout`, `POST /auth/verify`, `AuthGuard` nem repositório de revogação. Ele está organizado em `domain/`, `application/` e `infra/`, com portas abstratas e `class-validator`.
 - O `start:prod` do Serviço de Contas passa `--env-file` depois do script (`node dist/main --env-file=...`), então o Node não carrega o arquivo; corrigir quando o Contas for alterado. No gateway a ordem já está correta.
 - Não há migrations, banco PostgreSQL, fila, biblioteca de integridade nem armazenamento de artefatos. As pastas existem vazias para a evolução prevista.
 - `database/migrations` e `infrastructure` estão vazios; não invente uma stack de infraestrutura sem consultar as ADRs e o usuário.
@@ -239,7 +239,7 @@ Conventional Commits, mensagens em inglês, imperativo, escopo quando houver mó
 ```text
 feat(auth): implement user authentication
 fix(records): filter records before pagination
-test(accounts): add logout e2e coverage
+test(accounts): add login e2e coverage
 docs(adr): update authentication decision
 ```
 

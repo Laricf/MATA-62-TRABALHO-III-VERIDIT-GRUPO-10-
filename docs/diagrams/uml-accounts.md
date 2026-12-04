@@ -4,23 +4,20 @@
 classDiagram
     direction TB
 
-    class AccountsController {
+    class AccountController {
         +create(dto: CreateAccountDto) AccountResponseDto
     }
 
     class AuthController {
         +login(dto: LoginDto) AuthResponseDto
-        +logout(token: string) void
     }
 
-    class AccountsService {
-        +createAccount(dto: CreateAccountDto) Account
-        +findByEmail(email: string) Account
+    class CreateAccountService {
+        +execute(input: CreateAccountInput) Account
     }
 
-    class AuthService {
-        +login(dto: LoginDto) AuthResponseDto
-        +logout(token: string) void
+    class LoginService {
+        +execute(credentials: LoginCredentials) LoginResult
     }
 
     class Account {
@@ -36,8 +33,8 @@ classDiagram
 
     class UserType {
         <<enumeration>>
-        COMMON
-        LAWYER
+        COMMON = 0
+        LAWYER = 1
     }
 
     class CreateAccountDto {
@@ -46,7 +43,7 @@ classDiagram
         +password: string
         +cpf: string
         +oab: string
-        +type: UserType
+        +type: string
     }
 
     class LoginDto {
@@ -61,107 +58,105 @@ classDiagram
         +cpf: string
         +oab: string
         +type: UserType
-        +createdAt: Date
+        +createAt: Date
     }
 
     class AuthResponseDto {
         +accessToken: string
         +tokenType: string
         +expiresIn: number
-        +account: AccountResponseDto
+        +accountResponseDto: AccountResponseDto
     }
 
-    class JwtPayload {
-        +sub: string
-        +email: string
-        +type: UserType
-        +iat: number
-        +exp: number
-        +jti: string
-    }
-
-    class AccountsRepository {
-        <<interface>>
+    class AccountRepository {
+        <<abstract>>
         +findByEmail(email: string) Account
         +findByCpf(cpf: string) Account
+        +findById(id: string) Account
         +create(account: Account) Account
-    }
-
-    class JsonAccountsRepository {
-        +findByEmail(email: string) Account
-        +findByCpf(cpf: string) Account
-        +create(account: Account) Account
-    }
-
-    class TokenRepository {
-        <<interface>>
-        +isRevoked(jti: string) boolean
-        +revoke(jti: string) void
-    }
-
-    class JsonTokenRepository {
-        +isRevoked(jti: string) boolean
-        +revoke(jti: string) void
+        +updatePassword(id: string, passwordHash: string) void
     }
 
     class PasswordHasher {
-        <<interface>>
+        <<abstract>>
         +hash(password: string) string
         +compare(password: string, hash: string) boolean
     }
 
-    class Argon2PasswordHasher {
+    class TokenGenerator {
+        <<abstract>>
+        +generate(data: TokenGenerationData) GeneratedToken
+    }
+
+    class PasswordResetTokenRepository {
+        <<abstract>>
+        +save(token: PasswordResetToken) void
+        +findByTokenHash(tokenHash: string) PasswordResetToken
+        +deleteByUserId(userId: string) void
+    }
+
+    class PasswordResetTokenGenerator {
+        <<abstract>>
+        +generate() GeneratedPasswordResetToken
+        +hash(token: string) string
+    }
+
+    class PasswordResetNotifier {
+        <<abstract>>
+        +send(message: PasswordResetMessage) void
+    }
+
+    class JsonAccountRepository {
+        +findByEmail(email: string) Account
+        +findByCpf(cpf: string) Account
+        +findById(id: string) Account
+        +create(account: Account) Account
+        +updatePassword(id: string, passwordHash: string) void
+    }
+
+    class PlaceholderPasswordHasher {
         +hash(password: string) string
         +compare(password: string, hash: string) boolean
     }
 
-    class JwtService {
-        +sign(payload: JwtPayload) string
-        +verify(token: string) JwtPayload
+    class JwtTokenGeneratorService {
+        +generate(data: TokenGenerationData) GeneratedToken
     }
 
-    class AuthGuard {
-        +canActivate() boolean
+    class AccountsExceptionFilter {
+        +catch(exception, host) void
     }
 
     class AccountsJsonFile {
-        accounts.json
+        seed.json
     }
 
-    class RevokedTokensJsonFile {
-        revoked-tokens.json
-    }
+    AccountController --> CreateAccountService
+    AuthController --> LoginService
 
-    AccountsController --> AccountsService
-    AuthController --> AuthService
+    CreateAccountService --> AccountRepository
+    CreateAccountService --> PasswordHasher
+    LoginService --> AccountRepository
+    LoginService --> PasswordHasher
+    LoginService --> TokenGenerator
 
-    AccountsService --> AccountsRepository
-    AccountsService --> PasswordHasher
-    AuthService --> AccountsRepository
-    AuthService --> PasswordHasher
-    AuthService --> JwtService
-    AuthService --> TokenRepository
+    JsonAccountRepository ..|> AccountRepository
+    PlaceholderPasswordHasher ..|> PasswordHasher
+    JwtTokenGeneratorService ..|> TokenGenerator
 
-    JsonAccountsRepository ..|> AccountsRepository
-    JsonTokenRepository ..|> TokenRepository
-    Argon2PasswordHasher ..|> PasswordHasher
-
-    JsonAccountsRepository --> AccountsJsonFile
-    JsonTokenRepository --> RevokedTokensJsonFile
-
-    AuthGuard --> JwtService
-    AuthGuard --> TokenRepository
+    JsonAccountRepository --> AccountsJsonFile
 
     Account --> UserType
     CreateAccountDto --> UserType
     AccountResponseDto --> UserType
-    JwtPayload --> UserType
 ```
 
 ## Observações
 
-1. `AccountsRepository`, `TokenRepository` e `PasswordHasher` são interfaces. Isso permite substituir suas implementações sem alterar os serviços que dependem delas.
-2. A senha original não deve ser armazenada. A entidade `Account` mantém somente `passwordHash`.
-3. O campo `oab` é aplicável a contas do tipo `LAWYER`.
-4. Nesta implementação inicial, `AuthGuard` está representado dentro do Serviço de Contas, sem um API Gateway. Essa é uma simplificação em relação à arquitetura prevista na ADR-0007.
-5. A persistência em arquivos JSON é provisória e pressupõe, nesta etapa, uma execução controlada com uma única instância da aplicação.
+1. `AccountRepository`, `PasswordHasher` e `TokenGenerator` são portas de domínio declaradas como classes abstratas e injetadas pelo próprio tipo, sem `@Inject(Symbol)`.
+2. O Serviço de Contas é apenas emissor de JWT. Validação do token, logout e revogação do `jti` ficam no API Gateway (ADR-0007).
+3. A senha original não deve ser armazenada. A entidade `Account` mantém somente `passwordHash`.
+4. O campo `oab` é aplicável a contas do tipo `LAWYER`.
+5. `PlaceholderPasswordHasher` é provisório e compara a senha em texto puro; a troca por bcrypt está prevista para a Fase 2.
+6. As portas `PasswordResetTokenRepository`, `PasswordResetTokenGenerator` e `PasswordResetNotifier` existem apenas como preparação para a Fase 3; nenhuma implementação ou rota está registrada ainda.
+7. A persistência em arquivos JSON é provisória e pressupõe, nesta etapa, uma execução controlada com uma única instância da aplicação.

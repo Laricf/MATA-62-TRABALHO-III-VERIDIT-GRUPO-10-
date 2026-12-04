@@ -1,25 +1,16 @@
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module.js';
+import { configureApp } from './app.config.js';
+import { AccountsModule } from './infra/accounts.module.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const configuredPort = Number(process.env.ACCOUNTS_SERVICE_PORT ?? 3001);
+  const PORT = Number.isInteger(configuredPort) && configuredPort > 0 ? configuredPort : 3001;
 
-  let frontendUrl = process.env.FRONTEND_URL
-  if (!frontendUrl) {
-    frontendUrl = 'http://localhost:3000'
-    console.log(`The enviroment variable FRONTEND_URL is undefined, switched to fallback: ${frontendUrl}`)
-  }
+  const app = await NestFactory.create(AccountsModule);
+  configureApp(app);
+  await app.listen(PORT);
 
-  app.enableCors({ origin: frontendUrl });
-  console.log(`Enabled CORS from ${frontendUrl}`)
-
-  let accountsServicePort = Number(process.env.ACCOUNTS_SERVICE_PORT)
-  if (Number.isNaN(accountsServicePort) || !accountsServicePort) {
-    accountsServicePort = 3001
-    console.log(`The enviroment variable ACCOUNTS_SERVICE_PORT is NaN or undefined, switched to fallback: ${accountsServicePort}`)
-  }
-  console.log(`Accounts service is running on ${accountsServicePort}`)
-
-  await app.listen(accountsServicePort);
+  Logger.log(`accounts service running on ${PORT}`);
 }
 await bootstrap();
