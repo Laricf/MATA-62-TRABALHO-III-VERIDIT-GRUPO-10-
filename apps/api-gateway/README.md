@@ -1,132 +1,209 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# API Gateway — Veridit
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Ponto de entrada HTTP do Veridit. O gateway centraliza a autenticação, valida o JWT localmente, revoga tokens no logout e encaminha as requisições para os serviços de Contas e Registros.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+O frontend não é servido por este serviço; o Next.js roda separadamente na porta `3000`.
 
-## Description
+## O que já funciona
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- Login e cadastro encaminhados ao Serviço de Contas.
+- Logout com revogação local do `jti`.
+- Validação de JWT HS256 com o mesmo segredo do Serviço de Contas.
+- Proxy autenticado de `GET /records` e `GET /records/:recordId`.
+- Injeção de `X-User-Id` a partir do token.
+- Descarte de qualquer `X-User-Id` enviado pelo cliente.
+- Repasse de query params da listagem de registros.
+- Mapeamento de erros do upstream para 502, 503 e 504.
+- Timeout configurável para chamadas aos serviços internos.
+- CORS configurável para o frontend.
+- Testes unitários e e2e com Vitest, Supertest e Nock.
 
-## Project setup
+## Arquitetura
 
-```bash
-$ pnpm install
+- **NestJS 12** com ESM.
+- **TypeScript 6**.
+- **Vitest 4** para testes.
+- **Axios** via `@nestjs/axios` para chamadas aos serviços internos.
+- Autenticação centralizada no gateway (ADR-0007): o Serviço de Contas emite o token; o gateway valida a assinatura e mantém a lista de tokens revogados.
+
+Fluxo resumido:
+
+```text
+Web -> API Gateway -> AuthGuard -> Contas / Registros
 ```
 
-## Compile and run the project
+Nas rotas de registros, o gateway injeta `X-User-Id` com o `sub` do token. O Serviço de Registros deve confiar apenas nesse header, nunca em um valor enviado diretamente pelo cliente.
+
+## Rotas
+
+| Método | Rota                 | Acesso                    | Destino                                         |
+| ------ | -------------------- | ------------------------- | ----------------------------------------------- |
+| `GET`  | `/health`            | Público                   | Resposta local                                  |
+| `POST` | `/auth/login`        | Público                   | Serviço de Contas — `POST /auth/login`          |
+| `POST` | `/accounts`          | Público                   | Serviço de Contas — `POST /accounts`            |
+| `POST` | `/auth/logout`       | Protegido por `AuthGuard` | Revogação local do `jti`                        |
+| `GET`  | `/records`           | Protegido por `AuthGuard` | Serviço de Registros — `GET /records`           |
+| `GET`  | `/records/:recordId` | Protegido por `AuthGuard` | Serviço de Registros — `GET /records/:recordId` |
+
+A listagem de registros repassa os query params recebidos (`page`, `pageSize`, `status` etc.) ao Serviço de Registros.
+
+## Configuração
+
+As variáveis do gateway são carregadas do `.env` da raiz do monorepo. Use `env.example` como referência.
+
+| Variável                   | Padrão                  | Uso                                                         |
+| -------------------------- | ----------------------- | ----------------------------------------------------------- |
+| `API_GATEWAY_SERVICE_PORT` | `3009`                  | Porta do gateway                                            |
+| `ACCOUNTS_SERVICE_PORT`    | `3001`                  | Porta do Serviço de Contas                                  |
+| `RECORDS_SERVICE_PORT`     | `3002`                  | Porta do Serviço de Registros                               |
+| `JWT_SECRET`               | —                       | Segredo compartilhado com o Contas; mínimo de 32 caracteres |
+| `HTTP_TIMEOUT_MS`          | `5000`                  | Timeout das chamadas aos upstreams, em milissegundos        |
+| `FRONTEND_URL`             | `http://localhost:3000` | Origem permitida no CORS                                    |
+| `NEXT_PUBLIC_API_URL`      | `http://localhost:3009` | Lida pelo frontend, não pelo gateway                        |
+
+O gateway falha no boot se `JWT_SECRET` estiver ausente ou tiver menos de 32 caracteres. O mesmo valor deve existir no `.env` da raiz e em `apps/accounts/.env`.
+
+## Como rodar
+
+Pré-requisitos: Node.js LTS 26 e pnpm 12.18.0.
+
+Na raiz do repositório:
 
 ```bash
-# development
-$ pnpm run start
-
-# watch mode
-$ pnpm run start:dev
-
-# production mode
-$ pnpm run start:prod
+pnpm install
+node ./scripts/create-env.cjs
 ```
 
-## Run tests
+Depois de criar os arquivos, preencha `JWT_SECRET` no `.env` da raiz e em `apps/accounts/.env` com o mesmo valor.
+
+Para subir o gateway em modo de desenvolvimento:
 
 ```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
+pnpm --filter api-gateway start:dev
 ```
 
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+Para o fluxo completo, os outros serviços precisam estar rodando:
 
 ```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
+pnpm --filter accounts start:dev
+pnpm --filter records start:dev
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+O gateway fica disponível em `http://localhost:3009`.
 
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
+Para produção:
 
 ```bash
-$ npx @nestjs/observe link
+pnpm --filter api-gateway build
+pnpm --filter api-gateway start:prod
 ```
 
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
+O `start:prod` carrega o `.env` da raiz via `node --env-file=../../.env dist/main`.
 
-Or do it by hand:
+## Exemplos
+
+Health:
 
 ```bash
-$ pnpm install @nestjs/observe
+curl http://localhost:3009/health
 ```
 
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
+Login:
 
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
+```bash
+curl -X POST http://localhost:3009/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"joao@example.com","password":"000000"}'
+```
 
-## Resources
+Listagem de registros:
 
-Check out a few resources that may come in handy when working with NestJS:
+```bash
+curl "http://localhost:3009/records?page=1&pageSize=10" \
+  -H "Authorization: Bearer <accessToken>"
+```
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+Detalhe:
 
-## Support
+```bash
+curl http://localhost:3009/records/record-0000 \
+  -H "Authorization: Bearer <accessToken>"
+```
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+Logout:
 
-## Stay in touch
+```bash
+curl -X POST http://localhost:3009/auth/logout \
+  -H "Authorization: Bearer <accessToken>"
+```
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+## Autenticação e erros
 
-## License
+- O header `Authorization` aceita o esquema `Bearer` sem diferenciar maiúsculas/minúsculas.
+- O token precisa conter `sub`, `jti`, `exp` e `type` numérico.
+- Tokens revogados no logout respondem `401`.
+- O cliente não consegue sobrescrever o `X-User-Id` usado no proxy.
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Mapeamento de falhas:
+
+| Cenário                                        | Resposta                   |
+| ---------------------------------------------- | -------------------------- |
+| Erro 4xx/5xx com resposta do upstream          | Status original preservado |
+| Conexão recusada, DNS ou upstream indisponível | `503`                      |
+| Timeout na chamada ao upstream                 | `504`                      |
+| Erro de upstream sem resposta                  | `502`                      |
+| Erro inesperado no gateway                     | `500`                      |
+
+## Testes
+
+```bash
+# unitários
+pnpm --filter api-gateway test
+
+# e2e
+pnpm --filter api-gateway test:e2e
+
+# lint
+pnpm --filter api-gateway lint
+
+# build
+pnpm --filter api-gateway build
+```
+
+A suíte e2e usa Supertest e Nock para simular os upstreams, sem depender dos serviços reais. A cobertura inclui health, login, cadastro, logout/revogação, proxy de records, injeção de `X-User-Id`, header forjado, CORS e indisponibilidade do upstream.
+
+## Estrutura
+
+```text
+src/
+├── app.config.ts                  # Configuração de CORS
+├── main.ts                        # Bootstrap
+├── routes.ts                      # URLs dos serviços
+├── application/
+│   └── logout.service.ts          # Revogação do token
+├── domain/
+│   └── outbound-ports.ts          # Contratos de token e revogação
+└── infra/
+    ├── auth/                      # Controller, guard e verificação de JWT
+    ├── records/                   # Proxy de registros
+    ├── gateway-exception.filter.ts
+    ├── gateway.controller.ts
+    └── gateway.module.ts
+test/
+├── app.e2e-spec.ts
+└── upstream-errors.e2e-spec.ts
+```
+
+## Limitações e pendências
+
+As pendências completas, com prioridade e próximo passo, estão em [PENDING.md](./PENDING.md).
+
+Resumo:
+
+- Revogação de token em memória, perdida no restart e não compartilhada entre instâncias.
+- URLs dos upstreams fixas em `localhost`.
+- Sem rate limiting nas rotas de autenticação.
+- Health check não verifica as dependências.
+- Sem observabilidade distribuída.
+- Sem retry nem circuit breaker.
+- O Serviço de Registros ainda retorna `_items` e campos diferentes do que o frontend espera.
