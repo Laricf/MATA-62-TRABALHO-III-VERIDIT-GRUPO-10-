@@ -1,31 +1,13 @@
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { INestApplication } from '@nestjs/common';
-import { AppModule } from './app.module.js';
-import { Route, Routes } from './routes.js';
-import { Gateway } from './gateway.js';
-
-const ACCOUNTS_URL = `http://localhost:${process.env.ACCOUNTS_SERVICE_PORT ?? 3001}`;
-const RECORDS_URL = `http://localhost:${process.env.RECORDS_SERVICE_PORT ?? 3002}`;
-const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:3000';
-const PORT = process.env.API_GATEWAY_SERVICE_PORT ?? 3009;
-
-const allRoutes: Route[] = [
-  { prefix: '/auth', target: ACCOUNTS_URL, auth: false },
-  { prefix: '/accounts', target: ACCOUNTS_URL, auth: true, publicIf: (req) => req.method === 'POST' },
-  { prefix: '/records', target: RECORDS_URL, auth: true },
-];
-
-const routes = new Routes(allRoutes, FRONTEND_URL)
-const enabledCorsMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
-const verifyHost = ACCOUNTS_URL
-const verifyRoute = '/auth/verify'
+import { GatewayModule } from './infra/gateway.module.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create<INestApplication>(AppModule, { bodyParser: false });
+  const PORT = process.env.PORT ?? 4001
 
-  Gateway.setup(app, routes, enabledCorsMethods, FRONTEND_URL, verifyHost, verifyRoute)
-
+  const app = await NestFactory.create(GatewayModule);
   await app.listen(PORT);
-}
 
-bootstrap();
+  Logger.log(`gateway service running on ${PORT}`)
+}
+await bootstrap();
