@@ -23,8 +23,8 @@ describe('CreateAccountService', () => {
         existingEmail,
         '000000',
         existingCpf,
-        null,
         UserType.COMMON,
+        {},
         new Date(),
       ),
     );
@@ -38,7 +38,7 @@ describe('CreateAccountService', () => {
       email: 'joao@email.com',
       password: '000000',
       cpf: '000.000.000-00',
-      oab: null,
+      attributes: {},
       type: UserType.COMMON,
     });
 
@@ -53,7 +53,7 @@ describe('CreateAccountService', () => {
       email: 'joao@email.com',
       password: '000000',
       cpf: '000.000.000-00',
-      oab: 'OAB/BA 000000',
+      attributes: { oab: 'OAB/BA 000000' },
       type: UserType.LAWYER,
     });
 
@@ -68,7 +68,7 @@ describe('CreateAccountService', () => {
       email: '  JOAO@EMAIL.COM ',
       password: '000000',
       cpf: '000.000.000-00',
-      oab: null,
+      attributes: {},
       type: UserType.COMMON,
     });
 
@@ -82,7 +82,7 @@ describe('CreateAccountService', () => {
       email: 'joao@email.com',
       password: '000000',
       cpf: '000.000.000-00',
-      oab: null,
+      attributes: {},
       type: UserType.COMMON,
     });
 
@@ -97,7 +97,7 @@ describe('CreateAccountService', () => {
         email: existingEmail,
         password: '000000',
         cpf: '000.000.000-00',
-        oab: null,
+        attributes: {},
         type: UserType.COMMON,
       }),
     ).rejects.toThrow(EmailAlreadyInUse);
@@ -110,7 +110,7 @@ describe('CreateAccountService', () => {
         email: 'joao@email.com',
         password: '000000',
         cpf: existingCpf,
-        oab: null,
+        attributes: {},
         type: UserType.COMMON,
       }),
     ).rejects.toThrow(CpfAlreadyInUse);
@@ -123,7 +123,7 @@ describe('CreateAccountService', () => {
         email: 'joao@email.com',
         password: '000000',
         cpf: '000.000.000-00',
-        oab: null,
+        attributes: {},
         type: UserType.LAWYER,
       }),
     ).rejects.toThrow(InvalidLawyerOab);
@@ -135,7 +135,7 @@ describe('CreateAccountService', () => {
       email: 'joao@email.com',
       password: '000000',
       cpf: '000.000.000-00',
-      oab: 'OAB/BA 999',
+      attributes: { oab: 'OAB/BA 999' },
       type: UserType.COMMON,
     });
 

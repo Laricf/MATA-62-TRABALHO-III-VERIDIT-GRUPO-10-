@@ -8,13 +8,13 @@ O Veridit é uma aplicação de **registros online para uso como evidência**: o
 
 Este repositório é o **Trabalho III**: implementação de 30% do sistema, cobrindo **5 dos 16 requisitos**:
 
-| Requisito | Descrição                         | Onde está       |
-| --------- | --------------------------------- | --------------- |
-| REQ-01    | Cadastrar usuário                 | `apps/accounts` |
-| REQ-03    | Logar no sistema                  | `apps/accounts` |
+| Requisito | Descrição                         | Onde está          |
+| --------- | --------------------------------- | ------------------ |
+| REQ-01    | Cadastrar usuário                 | `apps/accounts`    |
+| REQ-03    | Logar no sistema                  | `apps/accounts`    |
 | REQ-04    | Sair do sistema                   | `apps/api-gateway` |
-| REQ-12    | Listar registros realizados       | `apps/records`  |
-| REQ-13    | Visualizar detalhes dos registros | `apps/records`  |
+| REQ-12    | Listar registros realizados       | `apps/records`     |
+| REQ-13    | Visualizar detalhes dos registros | `apps/records`     |
 
 O restante (captura, créditos, notificações, integridade, banco real) está previsto na arquitetura, mas ainda não implementado.
 
@@ -50,7 +50,7 @@ Serviços e estado atual:
 
 | Serviço                   | Pasta                | Estado                                                                                      |
 | ------------------------- | -------------------- | ------------------------------------------------------------------------------------------- |
-| Contas                    | `apps/accounts`      | Implementado (REQ-01, 03); emite JWT e não valida token nem faz logout                     |
+| Contas                    | `apps/accounts`      | Implementado (REQ-01, 03); emite JWT e não valida token nem faz logout                      |
 | Registros e Relatórios    | `apps/records`       | Implementado parcialmente (REQ-12, 13)                                                      |
 | API Gateway               | `apps/api-gateway`   | Implementado (login, cadastro, logout, verificação local de JWT, proxy de records e health) |
 | Frontend                  | `apps/web`           | Implementado para os requisitos atuais; páginas de créditos são estáticas                   |
@@ -105,7 +105,7 @@ node ./scripts/create-env.cjs   # cria .env vazios na raiz e em apps/accounts (f
 pnpm dev
 ```
 
-Depois de criar os arquivos, preencha `JWT_SECRET` no `.env` da raiz e em `apps/accounts/.env` com o mesmo valor (mínimo de 32 caracteres); o gateway não inicia sem ele. Use `env.example` como referência para as demais variáveis.
+Depois de criar os arquivos, preencha `JWT_SECRET` no `.env` da raiz (mínimo de 32 caracteres); o gateway e o Serviço de Contas leem esse valor. O `.env` de `apps/accounts` é opcional e serve apenas para sobrescrever variáveis localmente. Use `env.example` como referência para as demais variáveis.
 
 Portas padrão:
 
@@ -151,7 +151,7 @@ Variáveis de ambiente (ver `env.example`):
 - `JWT_EXPIRATION` (segundos; lida pelo Serviço de Contas)
 - `HTTP_TIMEOUT_MS` (timeout das chamadas do gateway aos serviços internos; padrão 5000 ms)
 
-O gateway lê `JWT_SECRET` do `.env` da raiz e falha no boot se ele estiver ausente ou tiver menos de 32 caracteres. O Serviço de Contas carrega `../../.env` e depois o próprio `apps/accounts/.env`; mantenha os dois valores iguais. Os scripts de desenvolvimento dos serviços Nest carregam `../../.env` via `--env-file` do Nest CLI; o `start:prod` do gateway usa `node --env-file=../../.env dist/main`. O Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
+O gateway lê `JWT_SECRET` do `.env` da raiz e falha no boot se ele estiver ausente ou tiver menos de 32 caracteres. O Serviço de Contas carrega `../../.env` e, opcionalmente, `apps/accounts/.env` (apenas sobrescritas locais), de modo que `JWT_SECRET` não precisa ser duplicado. Os scripts de desenvolvimento dos serviços Nest carregam `../../.env` via `--env-file` do Nest CLI; os `start:prod` usam `node --env-file=../../.env dist/main`. O Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
 
 ## 6. Gerenciamento de dependências
 
@@ -218,7 +218,7 @@ O README registra dívidas em ADR-0001 (segurança), ADR-0006 (banco) e ADR-0007
 - O `apps/api-gateway/src/routes.ts` ainda tem metadados mortos e comentários (ex.: `logout.gateway` aponta para `/auth/login`); limpar depois.
 - O gateway não retenta chamadas com falha. Falhas de conexão com o upstream respondem 503, timeouts respondem 504 e demais erros sem resposta 502; erros com resposta preservam o status original. O timeout é configurável por `HTTP_TIMEOUT_MS` (padrão 5000 ms).
 - O Serviço de Contas já foi limpo: não mantém `POST /auth/logout`, `POST /auth/verify`, `AuthGuard` nem repositório de revogação. Ele está organizado em `domain/`, `application/` e `infra/`, com portas abstratas e `class-validator`.
-- O `start:prod` do Serviço de Contas passa `--env-file` depois do script (`node dist/main --env-file=...`), então o Node não carrega o arquivo; corrigir quando o Contas for alterado. No gateway a ordem já está correta.
+- O `start:prod` do Serviço de Contas já usa a ordem correta (`node --env-file=../../.env dist/main`), assim como o do gateway. `JWT_SECRET` vem do `.env` da raiz; o `.env` de `apps/accounts` só contém sobrescritas locais.
 - Não há migrations, banco PostgreSQL, fila, biblioteca de integridade nem armazenamento de artefatos. As pastas existem vazias para a evolução prevista.
 - `database/migrations` e `infrastructure` estão vazios; não invente uma stack de infraestrutura sem consultar as ADRs e o usuário.
 

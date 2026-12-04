@@ -37,8 +37,8 @@ export class FakeAccountsRepository implements AccountRepository {
       account.email,
       passwordHash,
       account.cpf,
-      account.oab,
       account.type,
+      account.attributes,
       account.createdAt,
     );
   }

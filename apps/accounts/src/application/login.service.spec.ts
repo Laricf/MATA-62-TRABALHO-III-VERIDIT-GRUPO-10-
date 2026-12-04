@@ -16,8 +16,8 @@ describe('LoginService', () => {
     'user@email.com',
     'hashed:0918273645',
     '123.456.789-09',
-    null,
     UserType.COMMON,
+    {},
     new Date(),
   );
 

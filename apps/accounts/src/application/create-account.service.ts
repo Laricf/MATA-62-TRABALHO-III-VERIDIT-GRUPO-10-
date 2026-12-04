@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { Account, CreateAccountInput, UserType } from '../domain/account.js';
-import { CpfAlreadyInUse, EmailAlreadyInUse, InvalidLawyerOab } from '../domain/errors.js';
+import { Account, CreateAccountInput } from '../domain/account.js';
+import { validateAccountAttributes } from '../domain/account-type.js';
+import { CpfAlreadyInUse, EmailAlreadyInUse } from '../domain/errors.js';
 import { AccountRepository, PasswordHasher } from '../domain/outbound-ports.js';
 
 @Injectable()
@@ -12,7 +13,7 @@ export class CreateAccountService {
   ) {}
 
   async execute(input: CreateAccountInput): Promise<Account> {
-    const { name, password, cpf, type } = input;
+    const { name, password, cpf, type, attributes } = input;
     const email = input.email.trim().toLowerCase();
 
     const sameEmailAccount = await this.accountRepository.findByEmail(email);
@@ -31,19 +32,7 @@ export class CreateAccountService {
     se o cpf existe e pertence a pessoa cadastrada.
     */
 
-    let oab: string | null = null;
-    if (type === UserType.LAWYER) {
-      if (typeof input.oab !== 'string' || input.oab.trim().length === 0) {
-        throw new InvalidLawyerOab();
-      }
-
-      /* TODO:
-      implementar aqui chamada a serviço externo que valida
-      o numero da OAB no que diz respeito a existencia e ao
-      pertencimento a pessoa que foi informada.
-      */
-      oab = input.oab;
-    }
+    validateAccountAttributes(type, attributes);
 
     const passwordHash = await this.passwordHasher.hash(password);
 
@@ -53,8 +42,8 @@ export class CreateAccountService {
       email,
       passwordHash,
       cpf,
-      oab,
       type,
+      attributes,
       new Date(),
     );
 

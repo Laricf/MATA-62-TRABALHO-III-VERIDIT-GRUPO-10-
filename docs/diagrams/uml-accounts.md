@@ -26,9 +26,10 @@ classDiagram
         +email: string
         +passwordHash: string
         +cpf: string
-        +oab: string
-        +type: UserType
+        +type: AccountType
+        +attributes: AccountAttributes
         +createdAt: Date
+        +oab() string|null
     }
 
     class UserType {
@@ -37,13 +38,25 @@ classDiagram
         LAWYER = 1
     }
 
+    class AccountTypeDefinition {
+        +name: AccountTypeName
+        +code: AccountType
+        +acceptedAttributes: string[]
+        +validate(attributes) void
+    }
+
+    class AccountAttributes {
+        <<type>>
+        Readonly~Record~string, string|null~~
+    }
+
     class CreateAccountDto {
         +name: string
         +email: string
         +password: string
         +cpf: string
-        +oab: string
-        +type: string
+        +oab?: string|null
+        +type: AccountTypeName
     }
 
     class LoginDto {
@@ -56,8 +69,8 @@ classDiagram
         +name: string
         +email: string
         +cpf: string
-        +oab: string
-        +type: UserType
+        +oab: string|null
+        +type: AccountType
         +createAt: Date
     }
 
@@ -136,6 +149,7 @@ classDiagram
 
     CreateAccountService --> AccountRepository
     CreateAccountService --> PasswordHasher
+    CreateAccountService ..> AccountTypeDefinition : valida atributos
     LoginService --> AccountRepository
     LoginService --> PasswordHasher
     LoginService --> TokenGenerator
@@ -147,6 +161,8 @@ classDiagram
     JsonAccountRepository --> AccountsJsonFile
 
     Account --> UserType
+    Account --> AccountTypeDefinition : usa registro
+    Account --> AccountAttributes
     CreateAccountDto --> UserType
     AccountResponseDto --> UserType
 ```
@@ -156,7 +172,9 @@ classDiagram
 1. `AccountRepository`, `PasswordHasher` e `TokenGenerator` são portas de domínio declaradas como classes abstratas e injetadas pelo próprio tipo, sem `@Inject(Symbol)`.
 2. O Serviço de Contas é apenas emissor de JWT. Validação do token, logout e revogação do `jti` ficam no API Gateway (ADR-0007).
 3. A senha original não deve ser armazenada. A entidade `Account` mantém somente `passwordHash`.
-4. O campo `oab` é aplicável a contas do tipo `LAWYER`.
-5. `PlaceholderPasswordHasher` é provisório e compara a senha em texto puro; a troca por bcrypt está prevista para a Fase 2.
-6. As portas `PasswordResetTokenRepository`, `PasswordResetTokenGenerator` e `PasswordResetNotifier` existem apenas como preparação para a Fase 3; nenhuma implementação ou rota está registrada ainda.
-7. A persistência em arquivos JSON é provisória e pressupõe, nesta etapa, uma execução controlada com uma única instância da aplicação.
+4. Tipos de conta são dados de configuração em `domain/account-type.ts`: cada tipo declara seus `acceptedAttributes` e uma validação opcional (que cobre campos obrigatórios e regras específicas). A entidade `Account` guarda esses campos em `attributes`, de forma genérica, e expõe `oab` apenas como atalho de compatibilidade com o contrato atual.
+5. Para adicionar um novo tipo de conta, basta incluir o membro em `UserType`, a definição em `ACCOUNT_TYPE_DEFINITIONS` (o `Record` obriga o compilador a cobrar isso) e os campos específicos no `CreateAccountDto`/`AccountController`. Entidade, repositório e serviços de aplicação permanecem inalterados.
+6. `PlaceholderPasswordHasher` é provisório e compara a senha em texto puro; a troca por bcrypt está prevista para a Fase 2.
+7. As portas `PasswordResetTokenRepository`, `PasswordResetTokenGenerator` e `PasswordResetNotifier` existem apenas como preparação para a Fase 3; nenhuma implementação ou rota está registrada ainda.
+8. A persistência em arquivos JSON é provisória e pressupõe, nesta etapa, uma execução controlada com uma única instância da aplicação.
+9. Os DTOs de saída (`AccountResponseDto` e `AuthResponseDto`) são classes puras, apenas com dados, seguindo o padrão dos demais serviços.

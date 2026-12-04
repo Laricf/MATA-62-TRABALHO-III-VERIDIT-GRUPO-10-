@@ -1,19 +1,30 @@
-import { Account, UserType } from '../../domain/account.js';
+import { Account } from '../../domain/account.js';
+import type { AccountType } from '../../domain/account.js';
 
+/**
+ * DTO de saída puro, no mesmo modelo dos demais DTOs do projeto:
+ * apenas dados, sem validação nem regra de negócio.
+ */
 export class AccountResponseDto {
-  private constructor(
+  constructor(
     readonly id: string,
     readonly name: string,
     readonly email: string,
     readonly cpf: string,
     readonly oab: string | null,
-    readonly type: UserType,
+    readonly type: AccountType,
     readonly createAt: Date,
   ) {}
+}
 
-  static create(account: Account): AccountResponseDto {
-    const { id, name, email, cpf, oab, type, createdAt } = account;
-
-    return new AccountResponseDto(id, name, email, cpf, oab, type, createdAt);
-  }
+export function accountResponseFrom(account: Account): AccountResponseDto {
+  return new AccountResponseDto(
+    account.id,
+    account.name,
+    account.email,
+    account.cpf,
+    account.oab,
+    account.type,
+    account.createdAt,
+  );
 }

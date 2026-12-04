@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { Account, UserType } from '../../domain/account.js';
+import { accountTypeByCode, normalizeAccountAttributes } from '../../domain/account-type.js';
 import { AccountRepository } from '../../domain/outbound-ports.js';
 
 type SeedAccount = {
@@ -9,9 +10,9 @@ type SeedAccount = {
   email: string;
   passwordHash: string;
   cpf: string;
-  oab?: string | null;
   type: UserType;
   createdAt: string | Date;
+  [attribute: string]: unknown;
 };
 
 @Injectable()
@@ -28,19 +29,20 @@ export class JsonAccountRepository implements AccountRepository, OnModuleInit {
       const content = await readFile(this.filePath, 'utf-8');
       const rows = JSON.parse(content) as SeedAccount[];
 
-      return rows.map(
-        (row) =>
-          new Account(
-            row.id,
-            row.name,
-            row.email,
-            row.passwordHash,
-            row.cpf,
-            row.oab ?? null,
-            row.type,
-            row.createdAt instanceof Date ? row.createdAt : new Date(row.createdAt),
-          ),
-      );
+      return rows.map((row) => {
+        const definition = accountTypeByCode(row.type);
+
+        return new Account(
+          row.id,
+          row.name,
+          row.email,
+          row.passwordHash,
+          row.cpf,
+          row.type,
+          normalizeAccountAttributes(definition, row),
+          row.createdAt instanceof Date ? row.createdAt : new Date(row.createdAt),
+        );
+      });
     } catch (err: any) {
       if (err.code === 'ENOENT') return []; // arquivo ainda não existe
       throw err;
@@ -76,8 +78,8 @@ export class JsonAccountRepository implements AccountRepository, OnModuleInit {
       account.email,
       passwordHash,
       account.cpf,
-      account.oab,
       account.type,
+      account.attributes,
       account.createdAt,
     );
   }

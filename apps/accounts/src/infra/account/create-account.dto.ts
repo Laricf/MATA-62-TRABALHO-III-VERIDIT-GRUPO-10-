@@ -1,7 +1,6 @@
 import { IsEmail, IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator';
-
-export const USER_TYPE_NAMES = ['COMMON', 'LAWYER'] as const;
-export type UserTypeName = (typeof USER_TYPE_NAMES)[number];
+import { ACCOUNT_TYPE_NAMES } from '../../domain/account-type.js';
+import type { AccountTypeName } from '../../domain/account-type.js';
 
 export class CreateAccountDto {
   @IsString()
@@ -23,6 +22,6 @@ export class CreateAccountDto {
   @IsString()
   oab?: string | null;
 
-  @IsIn(USER_TYPE_NAMES)
-  type: UserTypeName;
+  @IsIn(ACCOUNT_TYPE_NAMES)
+  type: AccountTypeName;
 }

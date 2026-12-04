@@ -1,30 +1,39 @@
-import { InvalidLawyerOab } from './errors.js';
+import { accountTypeByCode, normalizeAccountAttributes } from './account-type.js';
+import type { AccountAttributes, AccountType } from './account-type.js';
 
-export enum UserType {
-  COMMON = 0,
-  LAWYER = 1,
-}
+export { UserType } from './account-type.js';
+export type { AccountAttributes, AccountType, AccountTypeName } from './account-type.js';
 
 export type CreateAccountInput = {
-  type: UserType;
+  type: AccountType;
   name: string;
   email: string;
   password: string;
   cpf: string;
-  oab: string | null;
+  /** Campos específicos do tipo de conta (ex.: `{ oab }` para LAWYER). */
+  attributes: AccountAttributes;
 };
 
 export class Account {
+  readonly attributes: AccountAttributes;
+
   constructor(
     readonly id: string,
     readonly name: string,
     readonly email: string,
     readonly passwordHash: string,
     readonly cpf: string,
-    readonly oab: string | null,
-    readonly type: UserType,
+    readonly type: AccountType,
+    attributes: AccountAttributes,
     readonly createdAt: Date,
   ) {
-    if (type === UserType.LAWYER && !oab) throw new InvalidLawyerOab();
+    const definition = accountTypeByCode(type);
+    this.attributes = normalizeAccountAttributes(definition, attributes);
+    definition.validate?.(this.attributes);
+  }
+
+  /** Atalho mantido para o contrato atual da API (`oab` no topo da resposta). */
+  get oab(): string | null {
+    return this.attributes.oab ?? null;
   }
 }
