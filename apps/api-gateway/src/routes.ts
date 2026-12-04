@@ -1,8 +1,8 @@
-const ACCOUNTS_SERVICE_PORT = process.env.ACCOUNTS_SERVICE_PORT ?? '3001'
-const API_GATEWAY_SERVICE_PORT = process.env.API_GATEWAY_SERVICE_PORT ?? '3009'
-const RECORDS_SERVICE_PORT = process.env.RECORDS_SERVICE_PORT ?? '3002'
-const FRONTEND_URL = 'http://localhost:3000'
-const NEXT_PUBLIC_API_URL = 'http://localhost:3009'
+const ACCOUNTS_SERVICE_PORT = process.env.ACCOUNTS_SERVICE_PORT ?? '3001';
+const API_GATEWAY_SERVICE_PORT = process.env.API_GATEWAY_SERVICE_PORT ?? '3009';
+export const RECORDS_SERVICE_PORT = process.env.RECORDS_SERVICE_PORT ?? '3002';
+export const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:3000';
+export const NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3009';
 
 export const routes = {
   accounts: {
@@ -10,7 +10,7 @@ export const routes = {
     destinyPort: ACCOUNTS_SERVICE_PORT,
     gatewayPort: API_GATEWAY_SERVICE_PORT,
     destiny: `http://localhost:${ACCOUNTS_SERVICE_PORT}/accounts`,
-    gateway: `http://localhost:${API_GATEWAY_SERVICE_PORT}/accounts`
+    gateway: `http://localhost:${API_GATEWAY_SERVICE_PORT}/accounts`,
   },
   auth: {
     $: 'auth',
@@ -19,28 +19,28 @@ export const routes = {
       destinyPort: ACCOUNTS_SERVICE_PORT,
       gatewayPort: API_GATEWAY_SERVICE_PORT,
       destiny: `http://localhost:${ACCOUNTS_SERVICE_PORT}/auth/login`,
-      gateway: `http://localhost:${API_GATEWAY_SERVICE_PORT}/auth/login`
+      gateway: `http://localhost:${API_GATEWAY_SERVICE_PORT}/auth/login`,
     },
     forgotPassword: {
       $: 'forgot-password',
       destinyPort: '4002',
       gatewayPort: '4001',
       destiny: 'http://localhost:4002/user/forgot-password',
-      gateway: 'http://localhost:4001/auth/forgot-password'
+      gateway: 'http://localhost:4001/auth/forgot-password',
     },
     resetPassword: {
       $: 'reset-password',
       destinyPort: '4002',
       gatewayPort: '4001',
       destiny: 'http://localhost:4002/user/reset-password',
-      gateway: 'http://localhost:4001/auth/reset-password'
+      gateway: 'http://localhost:4001/auth/reset-password',
     },
     logout: {
       $: 'logout',
-      gateway: `http://localhost:${API_GATEWAY_SERVICE_PORT}/auth/login`
-    }
-  }
-} as const
+      gateway: `http://localhost:${API_GATEWAY_SERVICE_PORT}/auth/login`,
+    },
+  },
+} as const;
 
 // api-gateway-host
 // api-gateway-port

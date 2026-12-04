@@ -8,13 +8,13 @@ O Veridit é uma aplicação de **registros online para uso como evidência**: o
 
 Este repositório é o **Trabalho III**: implementação de 30% do sistema, cobrindo **5 dos 16 requisitos**:
 
-| Requisito | Descrição | Onde está |
-|---|---|---|
-| REQ-01 | Cadastrar usuário | `apps/accounts` |
-| REQ-03 | Logar no sistema | `apps/accounts` |
-| REQ-04 | Sair do sistema | `apps/accounts` |
-| REQ-12 | Listar registros realizados | `apps/records` |
-| REQ-13 | Visualizar detalhes dos registros | `apps/records` |
+| Requisito | Descrição                         | Onde está       |
+| --------- | --------------------------------- | --------------- |
+| REQ-01    | Cadastrar usuário                 | `apps/accounts` |
+| REQ-03    | Logar no sistema                  | `apps/accounts` |
+| REQ-04    | Sair do sistema                   | `apps/accounts` |
+| REQ-12    | Listar registros realizados       | `apps/records`  |
+| REQ-13    | Visualizar detalhes dos registros | `apps/records`  |
 
 O restante (captura, créditos, notificações, integridade, banco real) está previsto na arquitetura, mas ainda não implementado.
 
@@ -37,7 +37,7 @@ Estilo: **arquitetura baseada em serviços** (ADR-0005).
 
 - Poucos serviços de granularidade grossa, um por domínio, implantados de forma independente.
 - **Banco relacional único com schema separado por domínio** (ADR-0006). Cada serviço acessa apenas o seu schema.
-- **Autenticação centralizada no gateway** (ADR-0007): o Serviço de Contas emite JWT de curta duração; o gateway valida o token e injeta `X-User-Id` nas requisições aos demais serviços.
+- **Autenticação centralizada no gateway** (ADR-0007): o Serviço de Contas emite JWT de curta duração; o gateway valida o token localmente com `AuthGuard` (HS256) e revoga o `jti` no logout. Quando houver proxy para os demais serviços, o gateway injeta `X-User-Id`; hoje ainda não há repasse para `records`.
 - **Biblioteca de integridade compartilhada** (ADR-0009): hash, carimbo de tempo e assinatura dos artefatos; o Serviço de Registros usa a mesma biblioteca para verificar.
 - **Captura executada no servidor** (ADR-0010), em ambiente isolado, e escalada separadamente (ADR-0003).
 - **Créditos**: reservados ao iniciar o registro e debitados somente na conclusão; falha libera a reserva (ADR-0011).
@@ -48,27 +48,38 @@ Estilo: **arquitetura baseada em serviços** (ADR-0005).
 
 Serviços e estado atual:
 
-| Serviço | Pasta | Estado |
-|---|---|---|
-| Contas | `apps/accounts` | Implementado (REQ-01, 03, 04) |
-| Registros e Relatórios | `apps/records` | Implementado parcialmente (REQ-12, 13) |
-| API Gateway | `apps/api-gateway` | Implementado (proxy + validação de JWT) |
-| Frontend | `apps/web` | Implementado para os requisitos atuais; páginas de créditos são estáticas |
-| Captura | `apps/capture` | Pasta vazia |
-| Créditos e Pagamentos | `apps/credits` | Pasta vazia |
-| Notificações | `apps/notifications` | Pasta vazia |
-| Biblioteca de Integridade | `packages/integrity` | Pasta vazia |
-| Contratos compartilhados | `packages/contracts` | Pasta vazia |
-| Código compartilhado | `packages/shared` | Pasta vazia |
+| Serviço                   | Pasta                | Estado                                                                                          |
+| ------------------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
+| Contas                    | `apps/accounts`      | Implementado (REQ-01, 03, 04); ainda mantém logout/verify legados, a remover                    |
+| Registros e Relatórios    | `apps/records`       | Implementado parcialmente (REQ-12, 13)                                                          |
+| API Gateway               | `apps/api-gateway`   | Implementado (login, cadastro, logout, verificação local de JWT e health); sem proxy de records |
+| Frontend                  | `apps/web`           | Implementado para os requisitos atuais; páginas de créditos são estáticas                       |
+| Captura                   | `apps/capture`       | Pasta vazia                                                                                     |
+| Créditos e Pagamentos     | `apps/credits`       | Pasta vazia                                                                                     |
+| Notificações              | `apps/notifications` | Pasta vazia                                                                                     |
+| Biblioteca de Integridade | `packages/integrity` | Pasta vazia                                                                                     |
+| Contratos compartilhados  | `packages/contracts` | Pasta vazia                                                                                     |
+| Código compartilhado      | `packages/shared`    | Pasta vazia                                                                                     |
+
+### Rotas atuais do gateway
+
+| Rota                | Acesso                    | Destino                  |
+| ------------------- | ------------------------- | ------------------------ |
+| `GET /health`       | Público                   | Resposta local           |
+| `POST /auth/login`  | Público                   | Serviço de Contas        |
+| `POST /accounts`    | Público                   | Serviço de Contas        |
+| `POST /auth/logout` | Protegido por `AuthGuard` | Revogação local do `jti` |
+
+Não há proxy para `/records` nesta etapa. O gateway também não serve o frontend; o Next roda separadamente na porta 3000.
 
 ## 4. Estrutura do monorepo
 
 ```text
 .
 ├── apps/
-│   ├── accounts/       # NestJS — cadastro, login, logout, JWT
+│   ├── accounts/       # NestJS — cadastro, login e emissão de JWT (logout/verify legados)
 │   ├── records/        # NestJS — listagem e detalhe de registros
-│   ├── api-gateway/    # NestJS — proxy e autenticação centralizada
+│   ├── api-gateway/    # NestJS — autenticação centralizada, logout e health
 │   ├── web/            # Next.js (App Router) — interface
 │   ├── capture/        # vazio
 │   ├── credits/        # vazio
@@ -88,18 +99,20 @@ Pré-requisitos: **Node.js LTS 26** e **pnpm 12.18.0**.
 
 ```bash
 pnpm install
-node ./scripts/create-env.cjs   # cria .env na raiz e em apps/accounts (falha se já existirem)
+node ./scripts/create-env.cjs   # cria .env vazios na raiz e em apps/accounts (falha se já existirem)
 pnpm dev
 ```
 
+Depois de criar os arquivos, preencha `JWT_SECRET` no `.env` da raiz e em `apps/accounts/.env` com o mesmo valor (mínimo de 32 caracteres); o gateway não inicia sem ele. Use `env.example` como referência para as demais variáveis.
+
 Portas padrão:
 
-| Processo | Porta | Variável |
-|---|---|---|
-| Web (Next.js) | 3000 | — |
-| Serviço de Contas | 3001 | `ACCOUNTS_SERVICE_PORT` |
-| Serviço de Registros | 3002 | `RECORDS_SERVICE_PORT` |
-| API Gateway | 3009 | `API_GATEWAY_SERVICE_PORT` |
+| Processo             | Porta | Variável                   |
+| -------------------- | ----- | -------------------------- |
+| Web (Next.js)        | 3000  | —                          |
+| Serviço de Contas    | 3001  | `ACCOUNTS_SERVICE_PORT`    |
+| Serviço de Registros | 3002  | `RECORDS_SERVICE_PORT`     |
+| API Gateway          | 3009  | `API_GATEWAY_SERVICE_PORT` |
 
 Login de demonstração (seed): `joao@example.com` / `000000`.
 
@@ -125,13 +138,17 @@ pnpm --filter api-gateway test
 pnpm --filter api-gateway test:e2e
 ```
 
+O `test:e2e` do gateway está temporariamente com `passWithNoTests: true`; o e2e antigo gerado pela CLI foi removido e um novo será criado na próxima implementação.
+
 Variáveis de ambiente (ver `env.example`):
 
 - `ACCOUNTS_SERVICE_PORT`, `RECORDS_SERVICE_PORT`, `API_GATEWAY_SERVICE_PORT`
 - `FRONTEND_URL` (lida pelos serviços Nest para CORS)
 - `NEXT_PUBLIC_API_URL` (lida pelo Next; padrão `http://localhost:3009`)
+- `JWT_SECRET` (obrigatório no `.env` da raiz; o mesmo valor deve ser usado pelo Serviço de Contas e pelo gateway)
+- `JWT_EXPIRATION` (segundos; lida pelo Serviço de Contas)
 
-Os scripts dos serviços Nest carregam `../../.env` via `--env-file`; o Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
+O gateway lê `JWT_SECRET` do `.env` da raiz e falha no boot se ele estiver ausente ou tiver menos de 32 caracteres. O Serviço de Contas carrega `../../.env` e depois o próprio `apps/accounts/.env`; mantenha os dois valores iguais. Os scripts de desenvolvimento dos serviços Nest carregam `../../.env` via `--env-file` do Nest CLI; o `start:prod` do gateway usa `node --env-file=../../.env dist/main`. O Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
 
 ## 6. Gerenciamento de dependências
 
@@ -176,8 +193,8 @@ pnpm --filter web add <pacote>
 ## 8. Regras de domínio e limites entre serviços
 
 - **Não acesse dados de outro domínio diretamente.** Cada serviço só pode usar o seu schema (ADR-0006). Integrações entre serviços devem passar por HTTP/API ou pela biblioteca compartilhada prevista.
-- **O gateway é o ponto de autenticação.** Serviços a jusante confiam no header `X-User-Id` injetado pelo gateway. Nunca aceite `X-User-Id` vindo diretamente do cliente.
-- O Serviço de Contas emite o JWT no login e revoga o `jti` no logout. O gateway valida chamando `POST /auth/verify`.
+- **O gateway é o ponto de autenticação.** Ele valida o JWT localmente (`HS256`) e mantém a lista de `jti` revogados. Serviços a jusante devem confiar no header `X-User-Id` injetado pelo gateway; nunca aceite `X-User-Id` vindo diretamente do cliente. Esse repasse ainda não existe para `records`.
+- O Serviço de Contas emite o JWT no login. O logout e a revogação do `jti` estão no gateway; os endpoints `/auth/logout` e `/auth/verify` que ainda existem no Contas são legados e devem ser removidos numa etapa futura.
 - **Registros são sempre escopados ao usuário**: listagem filtra por `userId`; detalhe de registro de outro usuário responde 404; ausência de `X-User-Id` responde 401.
 - **Captura** deve rodar no servidor (ADR-0010), gerar hash/carimbo/assinatura via biblioteca de integridade (ADR-0009) e armazenar de forma imutável.
 - **Créditos** não podem ser debitados em caso de falha: reserve no início, debite na conclusão e libere a reserva em falha (ADR-0011).
@@ -193,7 +210,11 @@ O README registra dívidas em ADR-0001 (segurança), ADR-0006 (banco) e ADR-0007
 - O repositório de contas mantém os dados **em memória** após o boot; contas criadas em runtime são perdidas ao reiniciar. Não há escrita no arquivo.
 - O `ConcretePasswordHasher` atual é um **placeholder** (compara texto puro). O seed usa senhas em texto puro. Não trate isso como segurança de produção; a implementação real (Argon2/bcrypt) é dívida da ADR-0001.
 - O repositório de registros carrega o seed em memória; a paginação é feita antes do filtro por usuário/status e o `total` retornado é o tamanho da página filtrada. Ao mexer em REQ-12, alinhe com o diagrama (filtro antes de paginar, ordenação por `startedAt` decrescente e total correto).
-- O gateway implementa a validação de token, mas a ADR-0007 ainda é considerada desvio/dívida no README; não amplie o acoplamento sem necessidade.
+- O gateway valida o JWT localmente e revoga tokens em memória. A lista de revogados é perdida no restart e não é compartilhada entre instâncias; isso é dívida técnica aceita por enquanto.
+- O `apps/api-gateway/src/routes.ts` ainda tem metadados mortos e comentários (ex.: `logout.gateway` aponta para `/auth/login`); limpar depois.
+- O gateway ainda não tem proxy para `/records`; o frontend que chama `/records` recebe 404 até essa implementação.
+- O Serviço de Contas ainda mantém `POST /auth/logout`, `POST /auth/verify`, `AuthGuard` e repositório de revogação, contrariando a decisão de ser somente emissor. A limpeza será feita em etapa futura, sem alterar o gateway.
+- O `start:prod` do Serviço de Contas passa `--env-file` depois do script (`node dist/main --env-file=...`), então o Node não carrega o arquivo; corrigir quando o Contas for alterado. No gateway a ordem já está correta.
 - Não há migrations, banco PostgreSQL, fila, biblioteca de integridade nem armazenamento de artefatos. As pastas existem vazias para a evolução prevista.
 - `database/migrations` e `infrastructure` estão vazios; não invente uma stack de infraestrutura sem consultar as ADRs e o usuário.
 

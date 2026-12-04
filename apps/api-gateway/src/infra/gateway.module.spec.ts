@@ -4,7 +4,6 @@ import { JwtService } from "@nestjs/jwt";
 import { GatewayModule } from "./gateway.module.js";
 import request from 'supertest'
 import nock from 'nock'
-import { routes } from '../routes.js'
 
 let app: INestApplication;
 let jwt: JwtService;

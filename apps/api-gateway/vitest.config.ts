@@ -8,5 +8,8 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.spec.ts'],
+    env: {
+      JWT_SECRET: 'segredo-apenas-para-testes-do-gateway-0123456789',
+    },
   },
 });

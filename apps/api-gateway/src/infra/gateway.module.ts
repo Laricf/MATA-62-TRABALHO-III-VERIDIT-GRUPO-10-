@@ -11,13 +11,19 @@ import { RevokedTokenRepository, TokenVerificator } from '../domain/outbound-por
 import { TokenVerificatorService } from './token-verificator.service.js';
 import { InMemoryTokenRepository } from './in-memory-token-repository.js';
 
+const jwtSecret = process.env.JWT_SECRET;
+
+if (!jwtSecret || jwtSecret.length < 32) {
+  throw new Error('JWT_SECRET ausente ou fraco (mín. 32 caracteres)');
+}
+
 @Module({
   imports: [
     HttpModule,
     JwtModule.register({
-      secret: 'uma-chave-super-secreta-armazenada-de-forma-super-segura',
-      signOptions: { expiresIn: '1h' }
-    })
+      secret: jwtSecret,
+      signOptions: { expiresIn: '1h' },
+    }),
   ],
   controllers: [GatewayController, AuthController],
   providers: [
