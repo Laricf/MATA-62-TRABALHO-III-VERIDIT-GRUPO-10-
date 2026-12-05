@@ -11,7 +11,7 @@ import { FakeAccountsRepository } from './mock/fake-accounts.repository.js';
 const commonAccount = () => ({
   name: 'Maria Silva',
   email: 'maria@example.com',
-  password: 'senha-super-secreta',
+  password: 'Senha@123',
   cpf: '123.456.789-09',
   type: 'COMMON',
 });
@@ -19,7 +19,7 @@ const commonAccount = () => ({
 const lawyerAccount = () => ({
   name: 'João Advogado',
   email: 'joao@example.com',
-  password: 'outra-senha-secreta',
+  password: 'Outra@123',
   cpf: '987.654.321-00',
   oab: 'OAB/BA 12345',
   type: 'LAWYER',
@@ -35,7 +35,7 @@ describe('POST /auth/login (e2e)', () => {
   let app: INestApplication;
   const repository = new FakeAccountsRepository();
 
-  // Usa o LoginService, o JwtTokenGeneratorService e o PlaceholderPasswordHasher
+  // Usa o LoginService, o JwtTokenGeneratorService e o BcryptPasswordHasher
   // reais. O JWT_SECRET vem de `test.env` no vitest.config.e2e.ts.
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AccountsModule] })
@@ -72,8 +72,7 @@ describe('POST /auth/login (e2e)', () => {
 
       const res = await login({ email: account.email, password: account.password });
 
-      // O controller não define @HttpCode, então o Nest usa 201 para POST.
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(200);
       expect(res.body.accessToken).toEqual(expect.any(String));
       expect(res.body.tokenType).toBe('Bearer');
       expect(res.body.expiresIn).toBe(1200);
@@ -105,7 +104,7 @@ describe('POST /auth/login (e2e)', () => {
 
       const res = await login({ email: account.email, password: account.password });
 
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(200);
       expect(res.body.accountResponseDto).toMatchObject({
         email: account.email,
         oab: account.oab,
@@ -142,8 +141,8 @@ describe('POST /auth/login (e2e)', () => {
       const first = await login(credentials);
       const second = await login(credentials);
 
-      expect(first.status).toBe(201);
-      expect(second.status).toBe(201);
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
       expect(first.body.accessToken).not.toBe(second.body.accessToken);
       expect(decodeJwtPayload(first.body.accessToken).jti).not.toBe(
         decodeJwtPayload(second.body.accessToken).jti,
@@ -159,7 +158,7 @@ describe('POST /auth/login (e2e)', () => {
         password: account.password,
       });
 
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(200);
       expect(res.body.accountResponseDto.email).toBe(account.email);
     });
   });

@@ -35,10 +35,10 @@ sequenceDiagram
                 Service->>JWT: generate(userId, email, type)
                 JWT-->>Service: accessToken + expiresIn
                 Service-->>Controller: LoginResult
-                Controller-->>Cliente: HTTP 201 Created (AuthResponseDto)
+                Controller-->>Cliente: HTTP 200 OK (AuthResponseDto)
             end
         end
     end
 ```
 
-> O controller ainda não define `@HttpCode(200)`, então o login responde 201; a Fase 2 prevê 200.
+> O login responde `200` (`@HttpCode(200)`).

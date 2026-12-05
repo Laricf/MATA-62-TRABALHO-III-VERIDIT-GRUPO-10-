@@ -62,7 +62,7 @@ Status das implementações em relação às decisões arquiteturais (detalhes e
 | ADR-0003 | DISPONIBILIDADE                                 | Seguido                 |
 | ADR-0005 | ESTILO ARQUITETURAL BASEADO EM SERVIÇOS         | Seguido                 |
 | ADR-0006 | DB COMPARTILHADO COM ESQUEMA POR DOMÍNIO        | Dívida Técnica          |
-| ADR-0007 | AUTENTICAÇÃO CENTRALIZADA NO GATEWAY COM TOKENS | Desvio e Dívida Técnica |
+| ADR-0007 | AUTENTICAÇÃO CENTRALIZADA NO GATEWAY COM TOKENS | Seguido (revogação em memória) |
 
 ---
 

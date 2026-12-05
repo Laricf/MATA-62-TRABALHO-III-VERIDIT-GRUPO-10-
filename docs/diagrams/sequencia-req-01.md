@@ -52,3 +52,5 @@ sequenceDiagram
         end
     end
 ```
+
+> A política de senha (`domain/password-policy.ts`) é verificada no início do `execute`; senha fraca responde HTTP 422 com todos os motivos. O `PasswordHasher` concreto é o `BcryptPasswordHasher`.

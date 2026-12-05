@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Account, CreateAccountInput } from '../domain/account.js';
 import { validateAccountAttributes } from '../domain/account-type.js';
-import { CpfAlreadyInUse, EmailAlreadyInUse } from '../domain/errors.js';
+import { CpfAlreadyInUse, EmailAlreadyInUse, WeakPassword } from '../domain/errors.js';
 import { AccountRepository, PasswordHasher } from '../domain/outbound-ports.js';
+import { passwordStrengthErrors } from '../domain/password-policy.js';
 
 @Injectable()
 export class CreateAccountService {
@@ -15,6 +16,9 @@ export class CreateAccountService {
   async execute(input: CreateAccountInput): Promise<Account> {
     const { name, password, cpf, type, attributes } = input;
     const email = input.email.trim().toLowerCase();
+
+    const passwordErrors = passwordStrengthErrors(password);
+    if (passwordErrors.length > 0) throw new WeakPassword(passwordErrors);
 
     const sameEmailAccount = await this.accountRepository.findByEmail(email);
     if (sameEmailAccount) throw new EmailAlreadyInUse();

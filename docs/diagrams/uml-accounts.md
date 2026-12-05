@@ -127,7 +127,7 @@ classDiagram
         +updatePassword(id: string, passwordHash: string) void
     }
 
-    class PlaceholderPasswordHasher {
+    class BcryptPasswordHasher {
         +hash(password: string) string
         +compare(password: string, hash: string) boolean
     }
@@ -155,7 +155,7 @@ classDiagram
     LoginService --> TokenGenerator
 
     JsonAccountRepository ..|> AccountRepository
-    PlaceholderPasswordHasher ..|> PasswordHasher
+    BcryptPasswordHasher ..|> PasswordHasher
     JwtTokenGeneratorService ..|> TokenGenerator
 
     JsonAccountRepository --> AccountsJsonFile
@@ -174,9 +174,9 @@ classDiagram
 3. A senha original não deve ser armazenada. A entidade `Account` mantém somente `passwordHash`.
 4. Tipos de conta são dados de configuração em `domain/account-type.ts`: cada tipo declara seus `acceptedAttributes` e uma validação opcional (que cobre campos obrigatórios e regras específicas). A entidade `Account` guarda esses campos em `attributes`, de forma genérica, e expõe `oab` apenas como atalho de compatibilidade com o contrato atual.
 5. Para adicionar um novo tipo de conta, basta incluir o membro em `UserType`, a definição em `ACCOUNT_TYPE_DEFINITIONS` (o `Record` obriga o compilador a cobrar isso) e os campos específicos no `CreateAccountDto`/`AccountController`. Entidade, repositório e serviços de aplicação permanecem inalterados.
-6. `PlaceholderPasswordHasher` é provisório e compara a senha em texto puro; a troca por bcrypt está prevista para a Fase 2.
+6. `BcryptPasswordHasher` armazena as senhas com bcrypt (salt de 10 rounds); o seed usa hashes bcrypt e mantém `000000` como fixture de demonstração.
 7. As portas `PasswordResetTokenRepository`, `PasswordResetTokenGenerator` e `PasswordResetNotifier` existem apenas como preparação para a Fase 3; nenhuma implementação ou rota está registrada ainda.
 8. A persistência em arquivos JSON é provisória e pressupõe, nesta etapa, uma execução controlada com uma única instância da aplicação.
 9. Os DTOs de saída (`AccountResponseDto` e `AuthResponseDto`) são classes puras, apenas com dados, seguindo o padrão dos demais serviços.
-10. `POST /auth/login` ainda responde 201 (padrão do Nest para POST); a Fase 2 prevê `@HttpCode(200)`.
-11. `domain/password-policy.ts` e `WeakPassword` existem, mas a política ainda não é aplicada no `CreateAccountService`; isso entra na Fase 2.
+10. `POST /auth/login` responde `200` (`@HttpCode(200)`).
+11. A política de senha (`domain/password-policy.ts`) é aplicada no `CreateAccountService`; senhas fracas respondem HTTP 422 com todos os motivos.

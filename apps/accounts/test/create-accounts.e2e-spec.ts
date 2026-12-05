@@ -11,7 +11,7 @@ import { FakeAccountsRepository } from './mock/fake-accounts.repository.js';
 const validCommon = () => ({
   name: 'Maria Silva',
   email: 'maria@example.com',
-  password: 'senha-super-secreta',
+  password: 'Senha@123',
   cpf: '123.456.789-09',
   type: 'COMMON',
 });
@@ -19,7 +19,7 @@ const validCommon = () => ({
 const validLawyer = () => ({
   name: 'João Advogado',
   email: 'joao@example.com',
-  password: 'senha-super-secreta',
+  password: 'Senha@123',
   cpf: '987.654.321-00',
   oab: 'OAB/BA 12345',
   type: 'LAWYER',
@@ -163,6 +163,21 @@ describe('POST /accounts (e2e)', () => {
         .send({ ...validLawyer(), oab: 12345 });
 
       expect(res.status).toBe(400);
+    });
+
+    it('retorna 422 para senha fraca com todos os motivos', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/accounts')
+        .send({ ...validCommon(), password: 'fraca' });
+
+      expect(res.status).toBe(422);
+      expect(res.body.message).toEqual([
+        'Password must be at least 8 characters long',
+        'Password must contain at least one uppercase letter',
+        'Password must contain at least one number',
+        'Password must contain at least one special character',
+      ]);
+      expect(repository.db).toHaveLength(0);
     });
 
     it('retorna 400 para JSON malformado', async () => {

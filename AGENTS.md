@@ -51,7 +51,7 @@ Serviços e estado atual:
 
 | Serviço                   | Pasta                | Estado                                                                                      |
 | ------------------------- | -------------------- | ------------------------------------------------------------------------------------------- |
-| Contas                    | `apps/accounts`      | Implementado (REQ-01, 03); emite JWT e não valida token nem faz logout                      |
+| Contas                    | `apps/accounts`      | Implementado (REQ-01, 03); bcrypt, política de senha, emite JWT e não valida token nem faz logout |
 | Registros e Relatórios    | `apps/records`       | Implementado parcialmente (REQ-12, 13)                                                      |
 | API Gateway               | `apps/api-gateway`   | Implementado (login, cadastro, logout, verificação local de JWT, proxy de records e health) |
 | Frontend                  | `apps/web`           | Implementado para os requisitos atuais; páginas de créditos são estáticas                   |
@@ -149,7 +149,7 @@ Variáveis de ambiente (ver `env.example`):
 - `FRONTEND_URL` (lida pelos serviços Nest para CORS)
 - `NEXT_PUBLIC_API_URL` (lida pelo Next; padrão `http://localhost:3009`)
 - `JWT_SECRET` (obrigatório no `.env` da raiz; o mesmo valor deve ser usado pelo Serviço de Contas e pelo gateway)
-- `JWT_EXPIRATION` (segundos; lida pelo Serviço de Contas)
+- `JWT_EXPIRATION` (segundos; lida pelo Serviço de Contas; inteiro positivo, padrão 1200)
 - `HTTP_TIMEOUT_MS` (timeout das chamadas do gateway aos serviços internos; padrão 5000 ms)
 
 O gateway e o Serviço de Contas leem `JWT_SECRET` do `.env` da raiz e falham no boot se ele estiver ausente ou tiver menos de 32 caracteres. O Serviço de Contas carrega `../../.env` e, opcionalmente, `apps/accounts/.env` (apenas sobrescritas locais), de modo que `JWT_SECRET` não precisa ser duplicado. No Contas, os scripts usam `--env-file=../../.env --env-file=.env` (`nest start ...` em desenvolvimento e `node ... dist/main` em produção). No gateway, os scripts usam `--env-file=../../.env`; o `start:prod` do Serviço de Registros ainda passa `--env-file` depois do script e não carrega o arquivo. O Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
@@ -198,7 +198,8 @@ pnpm --filter web add <pacote>
 
 - **Não acesse dados de outro domínio diretamente.** Cada serviço só pode usar o seu schema (ADR-0006). Integrações entre serviços devem passar por HTTP/API ou pela biblioteca compartilhada prevista.
 - **O gateway é o ponto de autenticação.** Ele valida o JWT localmente (`HS256`) e mantém a lista de `jti` revogados. Serviços a jusante devem confiar no header `X-User-Id` injetado pelo gateway; nunca aceite `X-User-Id` vindo diretamente do cliente. O gateway já repassa esse header para o Serviço de Registros.
-- O Serviço de Contas apenas emite o JWT no login (`POST /auth/login`). O logout e a revogação do `jti` estão no gateway; o Contas não possui `/auth/logout`, `/auth/verify`, `AuthGuard` nem `TokenRepository`.
+- O Serviço de Contas apenas emite o JWT no login (`POST /auth/login`, resposta `200`). O logout e a revogação do `jti` estão no gateway; o Contas não possui `/auth/logout`, `/auth/verify`, `AuthGuard` nem `TokenRepository`.
+- **Senhas do Contas usam bcrypt** (`BcryptPasswordHasher`) e o cadastro aplica a política forte de `domain/password-policy.ts` (8–72 caracteres, maiúscula, minúscula, número e símbolo). Senhas fracas respondem `422` com todos os motivos.
 - **Registros são sempre escopados ao usuário**: listagem filtra por `userId`; detalhe de registro de outro usuário responde 404; ausência de `X-User-Id` responde 401.
 - **Captura** deve rodar no servidor (ADR-0010), gerar hash/carimbo/assinatura via biblioteca de integridade (ADR-0009) e armazenar de forma imutável.
 - **Créditos** não podem ser debitados em caso de falha: reserve no início, debite na conclusão e libere a reserva em falha (ADR-0011).
@@ -212,9 +213,10 @@ O README registra dívidas em ADR-0001 (segurança), ADR-0006 (banco) e ADR-0007
 
 - A persistência é **mockada em JSON**: `apps/accounts/database/seed.json` e `apps/records/database/seed.json`. O antigo `apps/accounts/accounts.json` não era lido e foi removido.
 - O repositório de contas mantém os dados **em memória** após o boot; contas criadas em runtime são perdidas ao reiniciar. Não há escrita no arquivo.
-- O `PlaceholderPasswordHasher` atual é um **placeholder** (compara texto puro). O seed usa senhas em texto puro. Não trate isso como segurança de produção; a implementação real (Argon2/bcrypt) é dívida da ADR-0001 e entra na Fase 2.
-- `POST /auth/login` ainda responde **201** porque o controller não define `@HttpCode(200)`; a correção para 200 está prevista na Fase 2.
-- `domain/password-policy.ts` e `WeakPassword` já existem, mas `CreateAccountService` ainda não aplica `passwordStrengthErrors`; o cadastro aceita senha fraca até a Fase 2.
+- O `PlaceholderPasswordHasher` foi substituído por `BcryptPasswordHasher`; o seed já usa hashes bcrypt. A senha de demonstração `joao@example.com` / `000000` continua válida como fixture.
+- `POST /auth/login` responde **200** (`@HttpCode(200)`).
+- A política de senha (`domain/password-policy.ts`) é aplicada no `CreateAccountService`; senhas fracas respondem `422` com todos os motivos.
+- `AccountResponseDto` expõe o campo `createAt` (grafia com typo) porque o frontend atual depende desse nome. Não renomeie para `createdAt` sem atualizar o `apps/web`; a correção fica para a etapa de integração web.
 - `domain/password-reset.ts` e as portas `PasswordResetTokenRepository`, `PasswordResetTokenGenerator` e `PasswordResetNotifier` são apenas preparação para a Fase 3; não há implementações nem rotas.
 - O repositório de registros carrega o seed em memória; a paginação é feita antes do filtro por usuário/status e o `total` retornado é o tamanho da página filtrada. Ao mexer em REQ-12, alinhe com o diagrama (filtro antes de paginar, ordenação por `startedAt` decrescente e total correto).
 - A listagem do Serviço de Registros serializa `_items` em vez de `items` (o getter de `PaginatedResult` não entra no JSON), enquanto o frontend espera `data.items`. O gateway repassa o corpo como está; alinhar esse contrato em `apps/records`/`apps/web` numa etapa futura.

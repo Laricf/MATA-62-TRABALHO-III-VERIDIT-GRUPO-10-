@@ -1,5 +1,5 @@
 import { Account, UserType } from '../domain/account.js';
-import { CpfAlreadyInUse, EmailAlreadyInUse, InvalidLawyerOab } from '../domain/errors.js';
+import { CpfAlreadyInUse, EmailAlreadyInUse, InvalidLawyerOab, WeakPassword } from '../domain/errors.js';
 import { FakeAccountsRepository } from '../../test/mock/fake-accounts.repository.js';
 import { FakePasswordHasher } from '../../test/mock/fake-password-hasher.js';
 import { CreateAccountService } from './create-account.service.js';
@@ -36,7 +36,7 @@ describe('CreateAccountService', () => {
     const account = await createAccountService.execute({
       name: 'João Silva',
       email: 'joao@email.com',
-      password: '000000',
+      password: 'Senha@123',
       cpf: '000.000.000-00',
       attributes: {},
       type: UserType.COMMON,
@@ -51,7 +51,7 @@ describe('CreateAccountService', () => {
     const account = await createAccountService.execute({
       name: 'João Silva',
       email: 'joao@email.com',
-      password: '000000',
+      password: 'Senha@123',
       cpf: '000.000.000-00',
       attributes: { oab: 'OAB/BA 000000' },
       type: UserType.LAWYER,
@@ -66,7 +66,7 @@ describe('CreateAccountService', () => {
     const account = await createAccountService.execute({
       name: 'João Silva',
       email: '  JOAO@EMAIL.COM ',
-      password: '000000',
+      password: 'Senha@123',
       cpf: '000.000.000-00',
       attributes: {},
       type: UserType.COMMON,
@@ -80,14 +80,36 @@ describe('CreateAccountService', () => {
     const account = await createAccountService.execute({
       name: 'João Silva',
       email: 'joao@email.com',
-      password: '000000',
+      password: 'Senha@123',
       cpf: '000.000.000-00',
       attributes: {},
       type: UserType.COMMON,
     });
 
-    expect(account.passwordHash).toBe('hashed:000000');
-    expect(account.passwordHash).not.toBe('000000');
+    expect(account.passwordHash).toBe('hashed:Senha@123');
+    expect(account.passwordHash).not.toBe('Senha@123');
+  });
+
+  it('should reject a weak password with all the reasons', async () => {
+    const execution = createAccountService.execute({
+      name: 'João Silva',
+      email: 'joao@email.com',
+      password: 'fraca',
+      cpf: '000.000.000-00',
+      attributes: {},
+      type: UserType.COMMON,
+    });
+
+    await expect(execution).rejects.toThrow(WeakPassword);
+    await expect(execution).rejects.toMatchObject({
+      reasons: [
+        'Password must be at least 8 characters long',
+        'Password must contain at least one uppercase letter',
+        'Password must contain at least one number',
+        'Password must contain at least one special character',
+      ],
+    });
+    expect(await accountRepository.findByEmail('joao@email.com')).toBeUndefined();
   });
 
   it('should not be able to create a new Account with existing email', async () => {
@@ -95,7 +117,7 @@ describe('CreateAccountService', () => {
       createAccountService.execute({
         name: 'João Silva',
         email: existingEmail,
-        password: '000000',
+        password: 'Senha@123',
         cpf: '000.000.000-00',
         attributes: {},
         type: UserType.COMMON,
@@ -108,7 +130,7 @@ describe('CreateAccountService', () => {
       createAccountService.execute({
         name: 'João Silva',
         email: 'joao@email.com',
-        password: '000000',
+        password: 'Senha@123',
         cpf: existingCpf,
         attributes: {},
         type: UserType.COMMON,
@@ -121,7 +143,7 @@ describe('CreateAccountService', () => {
       createAccountService.execute({
         name: 'João Silva',
         email: 'joao@email.com',
-        password: '000000',
+        password: 'Senha@123',
         cpf: '000.000.000-00',
         attributes: {},
         type: UserType.LAWYER,
@@ -133,7 +155,7 @@ describe('CreateAccountService', () => {
     const account = await createAccountService.execute({
       name: 'João Silva',
       email: 'joao@email.com',
-      password: '000000',
+      password: 'Senha@123',
       cpf: '000.000.000-00',
       attributes: { oab: 'OAB/BA 999' },
       type: UserType.COMMON,

@@ -15,8 +15,8 @@ flowchart TD
     I --> J{Senha confere?}
     J -- Não --> H
     J -- Sim --> K[JwtTokenGeneratorService gera o JWT]
-    K --> L[Retorna HTTP 201 com token]
+    K --> L[Retorna HTTP 200 com token]
     L --> Z
 ```
 
-> O controller ainda não define `@HttpCode(200)`, então o login responde 201; a Fase 2 prevê 200.
+> O login responde `200` (`@HttpCode(200)`).

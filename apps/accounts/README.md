@@ -14,7 +14,7 @@ Serviço NestJS responsável pelo cadastro de usuários (REQ-01) e pelo login co
 | Método | Rota          | Acesso  | Resposta                                           |
 | ------ | ------------- | ------- | -------------------------------------------------- |
 | `POST` | `/accounts`   | Público | `201` com `AccountResponseDto`                     |
-| `POST` | `/auth/login` | Público | `201` com `AuthResponseDto` (a Fase 2 prevê `200`) |
+| `POST` | `/auth/login` | Público | `200` com `AuthResponseDto`                        |
 
 ### Cadastro
 
@@ -32,6 +32,8 @@ Content-Type: application/json
 ```
 
 Para `LAWYER`, envie também `oab`. A resposta não expõe `password` nem `passwordHash`.
+
+A senha precisa ter entre 8 e 72 caracteres, com maiúscula, minúscula, número e símbolo. Senhas fracas respondem `422` com a lista de motivos. A senha é armazenada com bcrypt; a senha de demonstração `000000` do seed continua válida apenas como fixture.
 
 ### Login
 
@@ -60,7 +62,7 @@ Variáveis lidas pelo serviço:
 
 - `ACCOUNTS_SERVICE_PORT` (padrão `3001`)
 - `JWT_SECRET` (obrigatória, mínimo de 32 caracteres; vem do `.env` da raiz)
-- `JWT_EXPIRATION` (segundos; padrão `1200`)
+- `JWT_EXPIRATION` (segundos; inteiro positivo, padrão `1200`)
 - `FRONTEND_URL` (CORS; padrão `http://localhost:3000`)
 
 Os scripts carregam `../../.env` e, opcionalmente, `apps/accounts/.env` para sobrescritas locais. Não duplique `JWT_SECRET` no `.env` do app.
@@ -85,8 +87,8 @@ pnpm --filter accounts build
 ## Dívidas conhecidas
 
 - Persistência mockada em `database/seed.json`, carregada em memória; contas criadas em runtime são perdidas ao reiniciar.
-- `PlaceholderPasswordHasher` compara senha em texto puro; bcrypt entra na Fase 2.
-- A política de senha (`domain/password-policy.ts`) ainda não é aplicada no cadastro; entra na Fase 2.
-- O login responde `201`; a Fase 2 prevê `200`.
+- Senhas usam bcrypt (`BcryptPasswordHasher`); o seed de demonstração usa `joao@example.com` / `000000` como fixture.
+- A política de senha é aplicada no cadastro; resets entram na Fase 3.
+- O login responde `200`.
 - As portas de recuperação de senha existem apenas como preparação para a Fase 3.
-- O seed de demonstração usa `joao@example.com` / `000000`.
+- `AccountResponseDto` expõe `createAt` (grafia com typo) por compatibilidade com o frontend; a correção fica para a etapa de integração web.

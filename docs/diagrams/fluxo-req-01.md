@@ -25,4 +25,4 @@ flowchart TD
     P --> Z
 ```
 
-> A política de senha (`domain/password-policy.ts`) ainda não é aplicada no cadastro; isso entra na Fase 2.
+> A política de senha (`domain/password-policy.ts`) é aplicada no cadastro: senhas com menos de 8 ou mais de 72 caracteres, ou sem maiúscula, minúscula, número ou símbolo, respondem HTTP 422 com todos os motivos.

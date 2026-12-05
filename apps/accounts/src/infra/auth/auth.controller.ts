@@ -1,4 +1,4 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post } from '@nestjs/common';
 import { LoginService } from '../../application/login.service.js';
 import { accountResponseFrom } from '../account/account-response.dto.js';
 import { AuthResponseDto } from './auth-response.dto.js';
@@ -9,6 +9,7 @@ export class AuthController {
   constructor(private readonly loginService: LoginService) {}
 
   @Post('auth/login')
+  @HttpCode(200)
   async login(@Body() dto: LoginDto): Promise<AuthResponseDto> {
     const result = await this.loginService.execute({
       email: dto.email,

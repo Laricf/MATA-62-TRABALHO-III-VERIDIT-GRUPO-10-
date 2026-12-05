@@ -8,24 +8,17 @@ import { AccountController } from './account/account.controller.js';
 import { JsonAccountRepository } from './account/json-account.repository.js';
 import { AuthController } from './auth/auth.controller.js';
 import { JwtTokenGeneratorService } from './auth/jwt-token-generator.service.js';
+import { JWT_CONFIG, loadJwtConfig } from './auth/jwt.config.js';
 import { AccountsExceptionFilter } from './filters/accounts-exception.filter.js';
-import { PlaceholderPasswordHasher } from './security/password-hasher.service.js';
+import { BcryptPasswordHasher } from './security/bcrypt-password-hasher.service.js';
 
-const jwtSecret = process.env.JWT_SECRET;
-
-if (!jwtSecret || jwtSecret.length < 32) {
-  throw new Error('JWT_SECRET ausente ou fraco (mín. 32 caracteres)');
-}
-
-const configuredExpiration = Number(process.env.JWT_EXPIRATION ?? 1200);
-const jwtExpiration =
-  Number.isFinite(configuredExpiration) && configuredExpiration > 0 ? configuredExpiration : 1200;
+const jwtConfig = loadJwtConfig();
 
 @Module({
   imports: [
     JwtModule.register({
-      secret: jwtSecret,
-      signOptions: { expiresIn: jwtExpiration },
+      secret: jwtConfig.secret,
+      signOptions: { algorithm: 'HS256', expiresIn: jwtConfig.expiresInSeconds },
     }),
   ],
   controllers: [AccountController, AuthController],
@@ -38,8 +31,9 @@ const jwtExpiration =
     },
     { provide: APP_FILTER, useClass: AccountsExceptionFilter },
     { provide: AccountRepository, useClass: JsonAccountRepository },
-    { provide: PasswordHasher, useClass: PlaceholderPasswordHasher },
+    { provide: PasswordHasher, useClass: BcryptPasswordHasher },
     { provide: TokenGenerator, useClass: JwtTokenGeneratorService },
+    { provide: JWT_CONFIG, useValue: jwtConfig },
   ],
 })
 export class AccountsModule {}

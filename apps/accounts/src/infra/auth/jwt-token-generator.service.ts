@@ -1,25 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
   GeneratedToken,
   TokenGenerationData,
   TokenGenerator,
 } from '../../domain/outbound-ports.js';
-
-const DEFAULT_EXPIRATION_SECONDS = 1200;
-
-function resolveExpirationSeconds(): number {
-  const configured = Number(process.env.JWT_EXPIRATION ?? DEFAULT_EXPIRATION_SECONDS);
-
-  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_EXPIRATION_SECONDS;
-}
+import { JWT_CONFIG } from './jwt.config.js';
+import type { JwtConfig } from './jwt.config.js';
 
 @Injectable()
 export class JwtTokenGeneratorService implements TokenGenerator {
-  readonly expiresInSeconds = resolveExpirationSeconds();
-
-  constructor(private readonly jwt: JwtService) {}
+  constructor(
+    private readonly jwt: JwtService,
+    @Inject(JWT_CONFIG) private readonly config: JwtConfig,
+  ) {}
 
   generate(data: TokenGenerationData): GeneratedToken {
     const accessToken = this.jwt.sign(
@@ -28,10 +23,10 @@ export class JwtTokenGeneratorService implements TokenGenerator {
         algorithm: 'HS256',
         subject: data.userId,
         jwtid: randomUUID(),
-        expiresIn: this.expiresInSeconds,
+        expiresIn: this.config.expiresInSeconds,
       },
     );
 
-    return { accessToken, expiresIn: this.expiresInSeconds };
+    return { accessToken, expiresIn: this.config.expiresInSeconds };
   }
 }
