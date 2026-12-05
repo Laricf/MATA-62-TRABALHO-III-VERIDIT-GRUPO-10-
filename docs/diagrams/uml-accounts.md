@@ -12,12 +12,25 @@ classDiagram
         +login(dto: LoginDto) AuthResponseDto
     }
 
+    class PasswordResetController {
+        +forgotPassword(dto: ForgotPasswordDto) PasswordResetMessageResponse
+        +resetPassword(dto: ResetPasswordDto) PasswordResetMessageResponse
+    }
+
     class CreateAccountService {
         +execute(input: CreateAccountInput) Account
     }
 
     class LoginService {
         +execute(credentials: LoginCredentials) LoginResult
+    }
+
+    class RequestPasswordResetService {
+        +execute(input: RequestPasswordResetInput) void
+    }
+
+    class ResetPasswordService {
+        +execute(input: ResetPasswordInput) void
     }
 
     class Account {
@@ -64,6 +77,15 @@ classDiagram
         +password: string
     }
 
+    class ForgotPasswordDto {
+        +email: string
+    }
+
+    class ResetPasswordDto {
+        +token: string
+        +password: string
+    }
+
     class AccountResponseDto {
         +id: string
         +name: string
@@ -79,6 +101,10 @@ classDiagram
         +tokenType: string
         +expiresIn: number
         +accountResponseDto: AccountResponseDto
+    }
+
+    class PasswordResetMessageResponse {
+        +message: string
     }
 
     class AccountRepository {
@@ -136,6 +162,34 @@ classDiagram
         +generate(data: TokenGenerationData) GeneratedToken
     }
 
+    class InMemoryPasswordResetTokenRepository {
+        +save(token: PasswordResetToken) void
+        +findByTokenHash(tokenHash: string) PasswordResetToken
+        +deleteByUserId(userId: string) void
+    }
+
+    class CryptoPasswordResetTokenGenerator {
+        +generate() GeneratedPasswordResetToken
+        +hash(token: string) string
+    }
+
+    class ConsolePasswordResetNotifier {
+        +send(message: PasswordResetMessage) void
+    }
+
+    class BrevoPasswordResetNotifier {
+        +send(message: PasswordResetMessage) void
+    }
+
+    class MailConfig {
+        <<type>>
+        +provider: console|brevo
+        +passwordResetUrl: string
+        +brevoApiKey?: string
+        +mailFromEmail?: string
+        +mailFromName?: string
+    }
+
     class AccountsExceptionFilter {
         +catch(exception, host) void
     }
@@ -146,6 +200,8 @@ classDiagram
 
     AccountController --> CreateAccountService
     AuthController --> LoginService
+    PasswordResetController --> RequestPasswordResetService
+    PasswordResetController --> ResetPasswordService
 
     CreateAccountService --> AccountRepository
     CreateAccountService --> PasswordHasher
@@ -153,10 +209,25 @@ classDiagram
     LoginService --> AccountRepository
     LoginService --> PasswordHasher
     LoginService --> TokenGenerator
+    RequestPasswordResetService --> AccountRepository
+    RequestPasswordResetService --> PasswordResetTokenRepository
+    RequestPasswordResetService --> PasswordResetTokenGenerator
+    RequestPasswordResetService --> PasswordResetNotifier
+    ResetPasswordService --> AccountRepository
+    ResetPasswordService --> PasswordResetTokenRepository
+    ResetPasswordService --> PasswordResetTokenGenerator
+    ResetPasswordService --> PasswordHasher
 
     JsonAccountRepository ..|> AccountRepository
     BcryptPasswordHasher ..|> PasswordHasher
     JwtTokenGeneratorService ..|> TokenGenerator
+    InMemoryPasswordResetTokenRepository ..|> PasswordResetTokenRepository
+    CryptoPasswordResetTokenGenerator ..|> PasswordResetTokenGenerator
+    ConsolePasswordResetNotifier ..|> PasswordResetNotifier
+    BrevoPasswordResetNotifier ..|> PasswordResetNotifier
+
+    ConsolePasswordResetNotifier --> MailConfig
+    BrevoPasswordResetNotifier --> MailConfig
 
     JsonAccountRepository --> AccountsJsonFile
 
@@ -175,8 +246,11 @@ classDiagram
 4. Tipos de conta são dados de configuração em `domain/account-type.ts`: cada tipo declara seus `acceptedAttributes` e uma validação opcional (que cobre campos obrigatórios e regras específicas). A entidade `Account` guarda esses campos em `attributes`, de forma genérica, e expõe `oab` apenas como atalho de compatibilidade com o contrato atual.
 5. Para adicionar um novo tipo de conta, basta incluir o membro em `UserType`, a definição em `ACCOUNT_TYPE_DEFINITIONS` (o `Record` obriga o compilador a cobrar isso) e os campos específicos no `CreateAccountDto`/`AccountController`. Entidade, repositório e serviços de aplicação permanecem inalterados.
 6. `BcryptPasswordHasher` armazena as senhas com bcrypt (salt de 10 rounds); o seed usa hashes bcrypt e mantém `000000` como fixture de demonstração.
-7. As portas `PasswordResetTokenRepository`, `PasswordResetTokenGenerator` e `PasswordResetNotifier` existem apenas como preparação para a Fase 3; nenhuma implementação ou rota está registrada ainda.
+7. A recuperação de senha (REQ-02) é implementada no próprio Serviço de Contas: `RequestPasswordResetService` cria um token de uso único (hash SHA-256 em repouso, TTL de 1 hora) e `ResetPasswordService` valida o token, aplica a política forte e troca a senha. O gateway e o frontend ainda não expõem essas rotas.
 8. A persistência em arquivos JSON é provisória e pressupõe, nesta etapa, uma execução controlada com uma única instância da aplicação.
 9. Os DTOs de saída (`AccountResponseDto` e `AuthResponseDto`) são classes puras, apenas com dados, seguindo o padrão dos demais serviços.
 10. `POST /auth/login` responde `200` (`@HttpCode(200)`).
-11. A política de senha (`domain/password-policy.ts`) é aplicada no `CreateAccountService`; senhas fracas respondem HTTP 422 com todos os motivos.
+11. A política de senha (`domain/password-policy.ts`) é aplicada no `CreateAccountService` e no `ResetPasswordService`; senhas fracas respondem HTTP 422 com todos os motivos.
+12. `MailConfig` seleciona o notificador: `MAIL_PROVIDER=console` apenas fora de produção e `MAIL_PROVIDER=brevo` com credenciais. O `ConsolePasswordResetNotifier` registra o link no log; o `BrevoPasswordResetNotifier` envia por HTTP usando `fetch` nativo.
+13. Os tokens de reset ficam em memória (`InMemoryPasswordResetTokenRepository`): são perdidos no restart e não são compartilhados entre instâncias. JWTs emitidos antes da troca de senha continuam válidos até expirarem.
+14. `POST /auth/forgot-password` responde `202` com mensagem genérica mesmo para e-mail inexistente ou falha do notificador; `POST /auth/reset-password` responde `200`, `400` para token inválido/expirado e `422` para senha fraca.
