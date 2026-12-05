@@ -25,15 +25,15 @@ POST /accounts
 Content-Type: application/json
 
 {
-  "name": "Maria Silva",
-  "email": "maria@example.com",
+  "name": "Ana Silva",
+  "email": "ana@example.com",
   "password": "Senha@123",
   "cpf": "123.456.789-09",
   "type": "COMMON"
 }
 ```
 
-Para `LAWYER`, envie também `oab`. A resposta não expõe `password` nem `passwordHash`.
+O seed já contém `joao@example.com` e `maria@example.com`; use outro e-mail no cadastro para não receber `409`. Para `LAWYER`, envie também `oab`. A resposta não expõe `password` nem `passwordHash`.
 
 A senha precisa ter entre 8 e 72 caracteres, com maiúscula, minúscula, número e símbolo. Senhas fracas respondem `422` com a lista de motivos. A senha é armazenada com bcrypt; a senha de demonstração `000000` do seed continua válida apenas como fixture.
 
@@ -97,11 +97,12 @@ Variáveis lidas pelo serviço:
 - `JWT_SECRET` (obrigatória, mínimo de 32 caracteres; vem do `.env` da raiz)
 - `JWT_EXPIRATION` (segundos; inteiro positivo, padrão `1200`)
 - `FRONTEND_URL` (CORS; padrão `http://localhost:3000`)
-- `MAIL_PROVIDER` (`console` fora de produção; `brevo` em produção; `console` falha no boot com `NODE_ENV=production`)
+- `NODE_ENV` (quando `production`, `MAIL_PROVIDER=console` falha no boot)
+- `MAIL_PROVIDER` (`console` é o padrão fora de produção; use `brevo` em produção)
 - `BREVO_API_KEY`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME` (obrigatórias quando `MAIL_PROVIDER=brevo`)
 - `PASSWORD_RESET_URL` (link do e-mail; padrão `http://localhost:3000/reset-password`)
 
-Os scripts carregam `../../.env` e, opcionalmente, `apps/accounts/.env` para sobrescritas locais. Não duplique `JWT_SECRET` no `.env` do app.
+Os scripts de execução (`start`, `start:dev`, `start:debug` e `start:prod`) carregam `../../.env` e, opcionalmente, `apps/accounts/.env` para sobrescritas locais. Não duplique `JWT_SECRET` no `.env` do app.
 
 ## Como rodar
 
@@ -131,3 +132,5 @@ pnpm --filter accounts build
 - Não há rate limiting em `/auth/forgot-password` nem em `/auth/reset-password`.
 - O link de reset aponta para `/reset-password` no web, página que ainda não existe; gateway e frontend ainda não integram essas rotas.
 - `AccountResponseDto` expõe `createAt` (grafia com typo) por compatibilidade com o frontend; a correção fica para a etapa de integração web.
+
+O backlog completo de dívidas, prioridades e próximos passos está em [`PENDING.md`](./PENDING.md).
