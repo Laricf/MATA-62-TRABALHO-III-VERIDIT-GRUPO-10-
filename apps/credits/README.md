@@ -1,0 +1,139 @@
+# Serviço de Créditos e Pagamentos — Veridit
+
+Serviço do ecossistema Veridit responsável pela gestão do catálogo de pacotes de créditos, fluxo de compra, pagamento (Mercado Pago e Pix), controle de saldo, reserva/débito de créditos para execução de registros e notificação por mensageria.
+
+---
+
+## Arquitetura
+
+O serviço segue o padrão **Ports & Adapters (Arquitetura Hexagonal)**:
+
+```
+src/
+├── domain/                  # Entidades de negócio, regras, políticas, erros e portas
+│   ├── ports/               # Interfaces/classes abstratas dos repositórios e gateways
+│   ├── billing-data.type.ts # Tipo com dados de faturamento
+│   ├── credit-balance.entity.ts
+│   ├── credit-package.entity.ts
+│   ├── credit-reservation.entity.ts
+│   ├── purchase.entity.ts
+│   └── errors.ts            # Exceções de domínio
+├── application/             # Casos de Uso (Application Services)
+│   ├── list-packages.service.ts
+│   ├── create-purchase.service.ts
+│   ├── confirm-payment.service.ts
+│   ├── get-balance.service.ts
+│   ├── list-purchases.service.ts
+│   ├── reserve-credit.service.ts
+│   ├── commit-reservation.service.ts
+│   ├── release-reservation.service.ts
+│   └── expire-reservations.service.ts
+├── infra/                   # Adaptadores de infraestrutura
+│   ├── repositories/        # Repositórios concretos (In-Memory / suporte a Prisma)
+│   ├── gateways/            # Adaptadores de Gateway de Pagamento (Mock / suporte a Mercado Pago)
+│   ├── queue/               # Publicadores de fila de e-mail (In-Memory / RabbitMQ)
+│   └── schedulers/          # Schedulers (Expiração de reservas expiradas - ADR-011)
+└── presentation/            # Camada de apresentação HTTP (NestJS Controllers, DTOs, Guards e Filters)
+    ├── dto/
+    ├── filters/             # CreditsExceptionFilter para mapeamento HTTP de erros de domínio
+    ├── guards/              # UserIdGuard para validação do header X-User-Id
+    ├── credits.controller.ts
+    └── health.controller.ts
+```
+
+---
+
+## Tecnologias Utilizadas
+
+- **Node.js** & **TypeScript**
+- **NestJS** (Framework HTTP, Injeção de Dependências e Scheduing)
+- **class-validator** & **class-transformer** (Validação de DTOs)
+- **Vitest** & **Supertest** (Testes unitários e End-to-End)
+
+---
+
+## Funcionalidades Implementadas
+
+### 1. Catálogo de Pacotes (D2)
+- Pacotes de créditos configuráveis como dados (ex: Básico, Médio e Premium).
+- Endpoint para listagem de pacotes disponíveis (`GET /credits/packages`).
+
+### 2. Fluxo de Compra e Pagamento (REQ 05, REQ 06, ADR-008)
+- Criação de compras associadas ao usuário (`POST /credits/purchases`) com validação completa de dados de faturamento (CPF, CEP, etc.).
+- Suporte a dois métodos de pagamento:
+  - **Mercado Pago**: Checkout externo com link de redirecionamento.
+  - **Pix**: Geração de QR Code e chave Pix dinâmica.
+- Status da compra: `PENDING`, `PAID`, `CANCELLED`, `EXPIRED`.
+
+### 3. Confirmação de Pagamento via Webhook e Mensageria (ADR-008, ADR-012)
+- Recebimento de Webhook de confirmação (`POST /credits/webhooks/payment`).
+- Processamento idempotente: garante que pagamentos duplicados não alterem o saldo mais de uma vez.
+- Crédito automático no saldo do usuário (`CreditBalance`).
+- Publicação de evento de envio de e-mail (`email.requested`) na exchange `veridit.notifications` do RabbitMQ.
+
+### 4. Gestão de Saldo e Reservas de Crédito (ADR-011)
+- Consulta de saldo disponível e reservado (`GET /credits/balance`).
+- **Reserva de crédito** (`POST /credits/reservations`): move 1 crédito de `disponível` para `reservado` ao iniciar um registro.
+- **Confirmação/Commit** (`POST /credits/reservations/:id/commit`): debita permanentemente o crédito reservado após conclusão do registro com sucesso.
+- **Liberação/Release** (`POST /credits/reservations/:id/release`): restaura o crédito para `disponível` em caso de falha no registro.
+- **Expiração Automática**: Scheduler interno responsável por liberar automaticamente reservas expiradas (TTL configurável via `RESERVATION_TTL_MINUTES`).
+
+### 5. Autenticação e Segurança (ADR-007)
+- Uso de `X-User-Id` injetado pelo API Gateway para identificação segura do usuário.
+- Rejeição com HTTP `401 Unauthorized` em endpoints autenticados quando o header não for informado.
+
+---
+
+## Endpoints da API
+
+| Método | Rota | Autenticação (`X-User-Id`) | Descrição |
+|---|---|---|---|
+| `GET` | `/health` | Não | Verificação de saúde da aplicação |
+| `GET` | `/credits/packages` | Sim | Listagem dos pacotes de crédito |
+| `POST` | `/credits/purchases` | Sim | Criação de compra e geração de cobrança |
+| `GET` | `/credits/purchases` | Sim | Histórico de compras do usuário |
+| `POST` | `/credits/webhooks/payment` | Não | Webhook de confirmação de pagamento pelo provedor |
+| `GET` | `/credits/balance` | Sim | Consulta de saldo (disponível e reservado) |
+| `POST` | `/credits/reservations` | Sim | Reserva 1 crédito para início de registro |
+| `POST` | `/credits/reservations/:id/commit` | Sim | Confirma o débito do crédito reservado |
+| `POST` | `/credits/reservations/:id/release` | Sim | Libera a reserva e devolve o crédito ao saldo |
+
+---
+
+## Variáveis de Ambiente
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `PORT` | `3003` | Porta em que a aplicação HTTP escuta |
+| `DB_PROVIDER` | `inmemory` | Provedor de persistência (`inmemory` ou `postgres`) |
+| `DATABASE_URL` | — | URL de conexão com o PostgreSQL (schema `creditos`) |
+| `QUEUE_PROVIDER` | `inmemory` | Provedor de mensageria (`inmemory` ou `rabbitmq`) |
+| `RABBITMQ_URL` | — | URL da instância do RabbitMQ |
+| `PAYMENT_PROVIDER` | `inmemory` | Provedor de pagamento (`inmemory` ou `mercadopago`) |
+| `MERCADOPAGO_ACCESS_TOKEN` | — | Token de acesso para a API do Mercado Pago |
+| `MERCADOPAGO_WEBHOOK_SECRET` | — | Segredo para validação da assinatura do Webhook (`x-signature`) |
+| `RESERVATION_TTL_MINUTES` | `30` | Tempo de vida em minutos para expiração de reservas de crédito |
+
+---
+
+## Como Executar os Testes(Na raiz do projeto)
+
+### Executar Testes Unitários
+```bash
+pnpm --filter credits test
+```
+
+### Executar Testes End-to-End (E2E)
+```bash
+pnpm --filter credits test:e2e
+```
+
+### Build da Aplicação
+```bash
+pnpm --filter credits build
+```
+
+### Iniciar Aplicação em Modo de Desenvolvimento
+```bash
+pnpm --filter credits start:dev
+```
