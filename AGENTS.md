@@ -1,0 +1,279 @@
+# AGENTS.md — Veridit
+
+Guia para agentes que trabalham neste repositório. Leia este arquivo antes de alterar código. As instruções específicas de cada app (`apps/<app>/AGENTS.md`) também valem e devem ser consultadas.
+
+## 1. Contexto do produto
+
+O Veridit é uma aplicação de **registros online para uso como evidência**: o usuário compra créditos, registra conteúdo da web (captura de tela ou vídeo) e consulta os registros depois. O valor do produto depende de o próprio sistema conseguir provar que os artefatos não foram alterados.
+
+Este repositório é o **Trabalho III**: implementação de 30% do sistema, cobrindo **5 dos 16 requisitos** e a API de recuperação de senha (REQ-02) no Serviço de Contas:
+
+| Requisito | Descrição                                    | Onde está          |
+| --------- | -------------------------------------------- | ------------------ |
+| REQ-01    | Cadastrar usuário                            | `apps/accounts`    |
+| REQ-02    | Recuperar senha (API; gateway/web pendentes) | `apps/accounts`    |
+| REQ-03    | Logar no sistema                             | `apps/accounts`    |
+| REQ-04    | Sair do sistema                              | `apps/api-gateway` |
+| REQ-12    | Listar registros realizados                  | `apps/records`     |
+| REQ-13    | Visualizar detalhes dos registros            | `apps/records`     |
+
+O restante (captura, créditos, notificações, integridade, banco real e integração do reset com gateway/frontend) está previsto na arquitetura, mas ainda não implementado.
+
+## 2. Documentação que manda nas decisões
+
+Antes de implementar algo, consulte:
+
+- `README.md` — visão geral, requisitos implementados, status das ADRs e quickstart.
+- `docs/adrs/ADR001.md` a `ADR012.md` — decisões arquiteturais aceitas.
+- `docs/D1.md` e `docs/D2.md` — decisões sobre tipos de usuário e pacotes de créditos.
+- `docs/caracteristicas-gerais.md` — características de qualidade e por que importam.
+- `docs/diagrams/` — UML dos serviços e diagramas de fluxo/sequência por requisito.
+- `docs/CONTRIBUTING.md` — padrão de commits (Conventional Commits).
+
+Os PDFs em `docs/` (`components.pdf`, `accounts.pdf`, `capture.pdf`, `credits.pdf`) não são legíveis por todos os modelos; se precisar do conteúdo, peça ao usuário para convertê-los em texto.
+
+## 3. Arquitetura em uma página
+
+Estilo: **arquitetura baseada em serviços** (ADR-0005).
+
+- Poucos serviços de granularidade grossa, um por domínio, implantados de forma independente.
+- **Banco relacional único com schema separado por domínio** (ADR-0006). Cada serviço acessa apenas o seu schema.
+- **Autenticação centralizada no gateway** (ADR-0007): o Serviço de Contas emite JWT de curta duração; o gateway valida o token localmente com `AuthGuard` (HS256) e revoga o `jti` no logout. No proxy de `records`, o gateway injeta `X-User-Id` a partir do token e descarta qualquer `X-User-Id` enviado pelo cliente.
+- **Biblioteca de integridade compartilhada** (ADR-0009): hash, carimbo de tempo e assinatura dos artefatos; o Serviço de Registros usa a mesma biblioteca para verificar.
+- **Captura executada no servidor** (ADR-0010), em ambiente isolado, e escalada separadamente (ADR-0003).
+- **Créditos**: reservados ao iniciar o registro e debitados somente na conclusão; falha libera a reserva (ADR-0011).
+- **Pagamentos** via Mercado Pago ou Pix próprio, com confirmação por webhook (ADR-0008).
+- **Notificações** por fila de tarefas, consumida pelo Serviço de Notificações (ADR-0012).
+- **Usuários**: `COMMON` e `LAWYER` na primeira versão; `COMPANY` previsto para depois (D1).
+- **Tipos de conta**: registro declarativo em `apps/accounts/src/domain/account-type.ts` (`UserType`: `COMMON = 0`, `LAWYER = 1`). A entrada usa o nome (`"COMMON"`/`"LAWYER"`) e a resposta usa o código numérico; campos específicos ficam em `Account.attributes`, com `oab` como getter de compatibilidade. Para incluir um tipo, atualize o enum, `ACCOUNT_TYPE_DEFINITIONS` e o DTO/controller; entidade, repositório e serviços de aplicação não mudam.
+- **Pacotes de créditos**: catálogo configurável, sem nova implantação para novos pacotes (D2).
+
+Serviços e estado atual:
+
+| Serviço                   | Pasta                | Estado                                                                                                                                    |
+| ------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Contas                    | `apps/accounts`      | Implementado (REQ-01, 03); API de REQ-02 sem proxy no gateway/web; bcrypt, política de senha, emite JWT e não valida token nem faz logout |
+| Registros e Relatórios    | `apps/records`       | Implementado parcialmente (REQ-12, 13)                                                                                                    |
+| API Gateway               | `apps/api-gateway`   | Implementado (login, cadastro, logout, verificação local de JWT, proxy de records e health)                                               |
+| Frontend                  | `apps/web`           | Implementado para os requisitos atuais; páginas de créditos são estáticas                                                                 |
+| Captura                   | `apps/capture`       | Pasta vazia                                                                                                                               |
+| Créditos e Pagamentos     | `apps/credits`       | Pasta vazia                                                                                                                               |
+| Notificações              | `apps/notifications` | Pasta vazia                                                                                                                               |
+| Biblioteca de Integridade | `packages/integrity` | Pasta vazia                                                                                                                               |
+| Contratos compartilhados  | `packages/contracts` | Pasta vazia                                                                                                                               |
+| Código compartilhado      | `packages/shared`    | Pasta vazia                                                                                                                               |
+
+### Rotas atuais do gateway
+
+| Rota                     | Acesso                    | Destino                                   |
+| ------------------------ | ------------------------- | ----------------------------------------- |
+| `GET /health`            | Público                   | Resposta local                            |
+| `POST /auth/login`       | Público                   | Serviço de Contas                         |
+| `POST /accounts`         | Público                   | Serviço de Contas                         |
+| `POST /auth/logout`      | Protegido por `AuthGuard` | Revogação local do `jti`                  |
+| `GET /records`           | Protegido por `AuthGuard` | Serviço de Registros (injeta `X-User-Id`) |
+| `GET /records/:recordId` | Protegido por `AuthGuard` | Serviço de Registros (injeta `X-User-Id`) |
+
+O gateway não serve o frontend; o Next roda separadamente na porta 3000. Nas rotas de `records`, o `X-User-Id` vem do token e qualquer valor enviado pelo cliente é descartado.
+
+### Rotas atuais do Serviço de Contas
+
+| Rota                         | Acesso  | Resposta                                                          |
+| ---------------------------- | ------- | ----------------------------------------------------------------- |
+| `POST /accounts`             | Público | `201` com `AccountResponseDto`                                    |
+| `POST /auth/login`           | Público | `200` com `AuthResponseDto`                                       |
+| `POST /auth/forgot-password` | Público | `202` com mensagem genérica; `400` para e-mail inválido           |
+| `POST /auth/reset-password`  | Público | `200` ao trocar; `400` token inválido/expirado; `422` senha fraca |
+
+As rotas de recuperação de senha ainda não passam pelo gateway e não têm páginas no frontend.
+
+## 4. Estrutura do monorepo
+
+```text
+.
+├── apps/
+│   ├── accounts/       # NestJS — cadastro, login, recuperação de senha e emissão de JWT (domain/application/infra)
+│   ├── records/        # NestJS — listagem e detalhe de registros
+│   ├── api-gateway/    # NestJS — autenticação centralizada, logout e health
+│   ├── web/            # Next.js (App Router) — interface
+│   ├── capture/        # vazio
+│   ├── credits/        # vazio
+│   └── notifications/  # vazio
+├── packages/           # contracts, integrity, shared (vazios)
+├── database/migrations # vazio (PostgreSQL previsto na ADR-0006)
+├── infrastructure/     # docker, nginx, rabbitmq (vazios)
+├── docs/               # ADRs, decisões D1/D2, diagramas, contribuição
+├── scripts/create-env.cjs
+├── pnpm-workspace.yaml
+└── package.json
+```
+
+## 5. Como rodar
+
+Pré-requisitos: **Node.js LTS 26** e **pnpm 12.18.0**.
+
+```bash
+pnpm install
+node ./scripts/create-env.cjs   # cria .env vazios na raiz e em apps/accounts (falha se já existirem)
+pnpm dev
+```
+
+Depois de criar os arquivos, preencha `JWT_SECRET` no `.env` da raiz (mínimo de 32 caracteres); o gateway e o Serviço de Contas leem esse valor. O `.env` de `apps/accounts` é opcional e serve apenas para sobrescrever variáveis localmente. Use `env.example` como referência para as demais variáveis.
+
+Portas padrão:
+
+| Processo             | Porta | Variável                   |
+| -------------------- | ----- | -------------------------- |
+| Web (Next.js)        | 3000  | —                          |
+| Serviço de Contas    | 3001  | `ACCOUNTS_SERVICE_PORT`    |
+| Serviço de Registros | 3002  | `RECORDS_SERVICE_PORT`     |
+| API Gateway          | 3009  | `API_GATEWAY_SERVICE_PORT` |
+
+Login de demonstração (seed): `joao@example.com` / `000000`.
+
+Atenção: o script raiz `pnpm dev` executa `start:dev` em todos os workspaces, mas **`apps/web` não possui esse script** (ele usa `dev`). Para subir tudo, rode o backend com `pnpm dev` e o frontend em outro terminal com:
+
+```bash
+pnpm --filter web dev
+```
+
+Outros comandos:
+
+```bash
+pnpm build          # build de todos os workspaces
+pnpm lint           # oxlint na raiz
+pnpm format         # prettier --write
+pnpm format:check   # prettier --check
+
+pnpm --filter accounts test
+pnpm --filter accounts test:e2e
+pnpm --filter records test
+pnpm --filter records test:e2e
+pnpm --filter api-gateway test
+pnpm --filter api-gateway test:e2e
+```
+
+O `test:e2e` do gateway cobre health, login, cadastro, logout/revogação, proxy de records, CORS e indisponibilidade do upstream.
+
+Variáveis de ambiente (ver `env.example`):
+
+- `ACCOUNTS_SERVICE_PORT`, `RECORDS_SERVICE_PORT`, `API_GATEWAY_SERVICE_PORT`
+- `FRONTEND_URL` (lida pelos serviços Nest para CORS)
+- `NEXT_PUBLIC_API_URL` (lida pelo Next; padrão `http://localhost:3009`)
+- `JWT_SECRET` (obrigatório no `.env` da raiz; o mesmo valor deve ser usado pelo Serviço de Contas e pelo gateway)
+- `JWT_EXPIRATION` (segundos; lida pelo Serviço de Contas; inteiro positivo, padrão 1200)
+- `HTTP_TIMEOUT_MS` (timeout das chamadas do gateway aos serviços internos; padrão 5000 ms)
+- `MAIL_PROVIDER` (`console` fora de produção; `brevo` em produção; `console` é proibido com `NODE_ENV=production`)
+- `BREVO_API_KEY`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME` (obrigatórias quando `MAIL_PROVIDER=brevo`)
+- `PASSWORD_RESET_URL` (link enviado no e-mail; padrão `http://localhost:3000/reset-password`)
+
+O gateway e o Serviço de Contas leem `JWT_SECRET` do `.env` da raiz e falham no boot se ele estiver ausente ou tiver menos de 32 caracteres. O Serviço de Contas carrega `../../.env` e, opcionalmente, `apps/accounts/.env` (apenas sobrescritas locais), de modo que `JWT_SECRET` não precisa ser duplicado. No Contas, os scripts usam `--env-file=../../.env --env-file=.env` (`nest start ...` em desenvolvimento e `node ... dist/main` em produção). No gateway, os scripts usam `--env-file=../../.env`; o `start:prod` do Serviço de Registros ainda passa `--env-file` depois do script e não carrega o arquivo. O Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
+
+## 6. Gerenciamento de dependências
+
+- **pnpm workspaces** (`pnpm-workspace.yaml`): cada app tem seu próprio `package.json`, `node_modules` e dependências declaradas.
+- O lockfile é único (`pnpm-lock.yaml`) e tem um importer por app.
+- Adicione dependências sempre com filtro, para não vazar para outros serviços:
+
+```bash
+pnpm --filter accounts add <pacote>
+pnpm --filter records add -D <pacote>
+pnpm --filter web add <pacote>
+```
+
+- A raiz contém apenas ferramentas de desenvolvimento (`prettier`, `oxlint`, `oxlint-tsgolint`). Não coloque dependências de runtime dos serviços na raiz.
+- Ainda não há dependências internas entre workspaces. Quando `packages/*` forem criados, use `"workspace:*"`.
+
+## 7. Convenções de código
+
+### Geral
+
+- **ESM em todo o projeto**: imports relativos terminam em `.js` (ex.: `./auth.service.js`).
+- Não use `__dirname`; use `import.meta.dirname`.
+- Testes usam **Vitest** (`vi.fn()`, não `jest.fn()`).
+- Mantenha a lógica de negócio isolada da infraestrutura, como já feito nos serviços atuais: controllers finos, services com regras, repositórios atrás de interfaces e tokens de injeção.
+- Não introduza bibliotecas novas sem necessidade; os apps NestJS são novos e têm pacotes first-party (consulte os links em `apps/*/AGENTS.md`).
+
+### Serviços NestJS
+
+- Padrão atual (ver `apps/accounts`): `Controller` → serviço de aplicação (`application/`) → porta abstrata (`domain/outbound-ports.ts`) → implementação (`infra/`). As portas são classes abstratas injetadas pelo próprio tipo, sem `@Inject(Symbol)`.
+- DTOs de entrada usam `class-validator` + `class-transformer` com `ValidationPipe` global (`whitelist: true`, `transform: true`).
+- Serviços de aplicação lançam erros de domínio; um filtro global mapeia esses erros para HTTP. Exceções do Nest continuam válidas na infraestrutura.
+- A aplicação é ESM; mantenha `"type": "module"` e os imports com `.js`.
+- Versões: NestJS 12, TypeScript 6, Vitest 4.
+
+### Frontend
+
+- **Next.js 16** com App Router e React 19. Essa versão tem mudanças em relação ao conhecimento comum: leia `node_modules/next/dist/docs/` antes de escrever código.
+- Páginas que usam hooks/eventos começam com `'use client'`.
+- Chamadas HTTP passam por `apps/web/src/lib/api.ts`, que adiciona `Authorization: Bearer <token>` a partir do `localStorage`.
+- O bloco `BEGIN:nextjs-agent-rules` em `apps/web/AGENTS.md` é gerado pelo `next dev`; não o remova.
+
+## 8. Regras de domínio e limites entre serviços
+
+- **Não acesse dados de outro domínio diretamente.** Cada serviço só pode usar o seu schema (ADR-0006). Integrações entre serviços devem passar por HTTP/API ou pela biblioteca compartilhada prevista.
+- **O gateway é o ponto de autenticação.** Ele valida o JWT localmente (`HS256`) e mantém a lista de `jti` revogados. Serviços a jusante devem confiar no header `X-User-Id` injetado pelo gateway; nunca aceite `X-User-Id` vindo diretamente do cliente. O gateway já repassa esse header para o Serviço de Registros.
+- O Serviço de Contas emite o JWT no login (`POST /auth/login`, resposta `200`) e expõe a recuperação de senha (`POST /auth/forgot-password` e `POST /auth/reset-password`). O logout e a revogação do `jti` estão no gateway; o Contas não possui `/auth/logout`, `/auth/verify`, `AuthGuard` nem `TokenRepository`.
+- **Senhas do Contas usam bcrypt** (`BcryptPasswordHasher`) e o cadastro e o reset aplicam a política forte de `domain/password-policy.ts` (8–72 caracteres, maiúscula, minúscula, número e símbolo). Senhas fracas respondem `422` com todos os motivos.
+- **Reset de senha**: `forgot` responde igual para e-mail existente ou não; o token é aleatório, guardado apenas como hash SHA-256, expira em 1 hora e é de uso único. Falha do notifier não pode quebrar nem revelar a resposta.
+- **Registros são sempre escopados ao usuário**: listagem filtra por `userId`; detalhe de registro de outro usuário responde 404; ausência de `X-User-Id` responde 401.
+- **Captura** deve rodar no servidor (ADR-0010), gerar hash/carimbo/assinatura via biblioteca de integridade (ADR-0009) e armazenar de forma imutável.
+- **Créditos** não podem ser debitados em caso de falha: reserve no início, debite na conclusão e libere a reserva em falha (ADR-0011).
+- **Pagamentos** só liberam saldo após webhook do provedor (ADR-0008). Nunca armazene dados de cartão.
+- **Notificações** não podem bloquear captura ou pagamento; use fila (ADR-0012).
+- Novos tipos de usuário e novos pacotes devem ser dados/configuração, não mudanças estruturais (D1/D2).
+
+## 9. Dívidas técnicas e armadilhas conhecidas
+
+O README registra dívidas em ADR-0001 (segurança), ADR-0006 (banco) e ADR-0007 (autenticação). No código:
+
+- A persistência é **mockada em JSON**: `apps/accounts/database/seed.json` e `apps/records/database/seed.json`. O antigo `apps/accounts/accounts.json` não era lido e foi removido.
+- O repositório de contas mantém os dados **em memória** após o boot; contas criadas em runtime são perdidas ao reiniciar. Não há escrita no arquivo.
+- O `PlaceholderPasswordHasher` foi substituído por `BcryptPasswordHasher`; o seed já usa hashes bcrypt. A senha de demonstração `joao@example.com` / `000000` continua válida como fixture.
+- `POST /auth/login` responde **200** (`@HttpCode(200)`).
+- A política de senha (`domain/password-policy.ts`) é aplicada no `CreateAccountService` e no `ResetPasswordService`; senhas fracas respondem `422` com todos os motivos.
+- `AccountResponseDto` expõe o campo `createAt` (grafia com typo) porque o frontend atual depende desse nome. Não renomeie para `createdAt` sem atualizar o `apps/web`; a correção fica para a etapa de integração web.
+- A recuperação de senha está implementada apenas no Contas: não há proxy no gateway nem páginas `/forgot-password`/`/reset-password` no web, e o link de reset aponta para uma página inexistente.
+- Tokens de reset ficam em memória (`InMemoryPasswordResetTokenRepository`): são perdidos no restart e não são compartilhados entre instâncias. Não há rate limiting em `forgot`/`reset` e JWTs emitidos antes da troca continuam válidos até expirarem.
+- O `ConsolePasswordResetNotifier` só pode ser usado fora de produção; em produção o boot falha se `MAIL_PROVIDER=console`, e `MAIL_PROVIDER=brevo` exige `BREVO_API_KEY`/`MAIL_FROM_*`. O envio ideal pertence ao Serviço de Notificações (ADR-0012); a porta permite trocar depois.
+- O repositório de registros carrega o seed em memória; a paginação é feita antes do filtro por usuário/status e o `total` retornado é o tamanho da página filtrada. Ao mexer em REQ-12, alinhe com o diagrama (filtro antes de paginar, ordenação por `startedAt` decrescente e total correto).
+- A listagem do Serviço de Registros serializa `_items` em vez de `items` (o getter de `PaginatedResult` não entra no JSON), enquanto o frontend espera `data.items`. O gateway repassa o corpo como está; alinhar esse contrato em `apps/records`/`apps/web` numa etapa futura.
+- O gateway valida o JWT localmente e revoga tokens em memória. A lista de revogados é perdida no restart e não é compartilhada entre instâncias; isso é dívida técnica aceita por enquanto.
+- O `apps/api-gateway/src/routes.ts` ainda tem metadados mortos e comentários (ex.: `logout.gateway` aponta para `/auth/login`); limpar depois.
+- O gateway não retenta chamadas com falha. Falhas de conexão com o upstream respondem 503, timeouts respondem 504 e demais erros sem resposta 502; erros com resposta preservam o status original. O timeout é configurável por `HTTP_TIMEOUT_MS` (padrão 5000 ms).
+- O Serviço de Contas já foi limpo: não mantém `POST /auth/logout`, `POST /auth/verify`, `AuthGuard` nem repositório de revogação. Ele está organizado em `domain/`, `application/` e `infra/`, com portas abstratas e `class-validator`.
+- O `start:prod` do Serviço de Contas usa a ordem correta (`node --env-file=../../.env --env-file=.env dist/main`); o do gateway também (`node --env-file=../../.env dist/main`). `JWT_SECRET` vem do `.env` da raiz; o `.env` de `apps/accounts` só contém sobrescritas locais.
+- Não há migrations, banco PostgreSQL, fila, biblioteca de integridade nem armazenamento de artefatos. As pastas existem vazias para a evolução prevista.
+- `database/migrations` e `infrastructure` estão vazios; não invente uma stack de infraestrutura sem consultar as ADRs e o usuário.
+
+## 10. Fluxo para implementar um requisito
+
+1. Localize o requisito nos diagramas (`docs/diagrams/fluxo-req-XX.md` e `sequencia-req-XX.md`) e as ADRs relacionadas.
+2. Identifique o serviço dono do domínio. Não implemente regra de um domínio dentro de outro serviço.
+3. Modele atrás de interfaces quando houver persistência/integração externa; mantenha a lógica testável.
+4. Escreva/atualize testes unitários e e2e com Vitest.
+5. Atualize diagramas e documentação se o comportamento ou o contrato mudar.
+6. Rode lint, testes e build do workspace afetado.
+7. Faça commits pequenos seguindo `docs/CONTRIBUTING.md`.
+
+## 11. Commits
+
+Conventional Commits, mensagens em inglês, imperativo, escopo quando houver módulo identificável, título preferencialmente até 72 caracteres:
+
+```text
+feat(auth): implement user authentication
+fix(records): filter records before pagination
+test(accounts): add login e2e coverage
+docs(adr): update authentication decision
+```
+
+Um commit por alteração lógica. Não use mensagens genéricas como `update` ou `fixes`.
+
+## 12. O que não fazer
+
+- Não commite `.env` nem segredos.
+- Não adicione dependências de runtime na raiz.
+- Não acesse o schema de outro serviço.
+- Não confie em headers de identidade enviados pelo cliente.
+- Não substitua mocks por infraestrutura real sem uma decisão explícita (ADR ou pedido do usuário).
+- Não remova ou reescreva os `AGENTS.md` dos apps; eles contêm avisos de versão importantes.
