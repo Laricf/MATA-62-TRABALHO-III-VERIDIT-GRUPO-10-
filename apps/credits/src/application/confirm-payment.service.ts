@@ -1,0 +1,44 @@
+import { Injectable } from '@nestjs/common';
+import { PurchaseRepository } from '../domain/ports/purchase.repository.js';
+import { CreditPackageRepository } from '../domain/ports/credit-package.repository.js';
+import { CreditBalanceRepository } from '../domain/ports/credit-balance.repository.js';
+import { EmailQueuePublisher } from '../domain/ports/email-queue.publisher.js';
+import { PurchaseNotFound } from '../domain/errors.js';
+
+@Injectable()
+export class ConfirmPaymentService {
+  constructor(
+    private readonly purchases: PurchaseRepository,
+    private readonly packages: CreditPackageRepository,
+    private readonly balances: CreditBalanceRepository,
+    private readonly emailQueue: EmailQueuePublisher,
+  ) {}
+
+  async execute(externalId: string): Promise<void> {
+    const purchase = await this.purchases.findByProviderReference(externalId);
+    if (!purchase) throw new PurchaseNotFound(externalId);
+
+    if (purchase.isPaid()) return; // idempotência
+
+    const pkg = await this.packages.findById(purchase.packageId);
+    if (!pkg) throw new PurchaseNotFound(purchase.packageId);
+
+    const balance = await this.balances.findOrCreate(purchase.userId);
+    balance.credit(pkg.creditAmount);
+
+    purchase.markAsPaid(new Date());
+
+    await this.purchases.save(purchase);
+    await this.balances.save(balance);
+
+    await this.emailQueue.publish({
+      id: `email-${purchase.id}`,
+      type: 'PURCHASE_CONFIRMED',
+      userId: purchase.userId,
+      purchaseId: purchase.id,
+      packageName: pkg.name,
+      creditAmount: pkg.creditAmount,
+      createdAt: new Date().toISOString(),
+    });
+  }
+}
