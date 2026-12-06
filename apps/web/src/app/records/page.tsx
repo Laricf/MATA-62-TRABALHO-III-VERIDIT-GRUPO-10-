@@ -10,7 +10,7 @@ import type { Record } from '@/types/record';
 export default function RecordsPage() {
   // 👇 Puxando 'credits' e 'deductCredit' do contexto
   const { user, loading: authLoading, credits, deductCredit } = useAuth();
-  
+
   const [records, setRecords] = useState<Record[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -29,7 +29,7 @@ export default function RecordsPage() {
     setError('');
 
     try {
-      const data = await fetchRecords();
+      const data = await fetchRecords(user.id);
       setRecords(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro de conexão com o servidor.');
@@ -60,7 +60,7 @@ export default function RecordsPage() {
 
       await simulateCapture(); // Simula o serviço externo criando o dado
       await loadRecords();     // Recarrega a lista com o novo dado
-      
+
       setToastMessage('Captura processada! -1 crédito consumido.');
     } catch (e) {
       setToastMessage('Erro ao processar captura.');
@@ -82,7 +82,7 @@ export default function RecordsPage() {
       <Header />
 
       <main className="max-w-4xl mx-auto p-8 space-y-8">
-        
+
         {/* Título da Página e Ações */}
         <div className="flex justify-between items-center">
           <div>
