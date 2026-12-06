@@ -13,7 +13,9 @@ async function bootstrap() {
     }),
   );
 
-  const port = process.env.CREDITS_SERVICE_PORT ?? 3003;
+  const configuredPort = Number(process.env.CREDITS_SERVICE_PORT ?? 3003);
+  const port = Number.isInteger(configuredPort) && configuredPort > 0 ? configuredPort : 3003;
+
   await app.listen(port);
   console.log(`Credits service running on port ${port}`);
 }

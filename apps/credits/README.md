@@ -28,17 +28,18 @@ src/
 │   ├── commit-reservation.service.ts
 │   ├── release-reservation.service.ts
 │   └── expire-reservations.service.ts
-├── infra/                   # Adaptadores de infraestrutura
-│   ├── repositories/        # Repositórios concretos (In-Memory / suporte a Prisma)
+├── infra/                   # Adaptadores de infraestrutura e camada HTTP
+│   ├── controllers/         # CreditsController e HealthController
+│   ├── dtos/                # DTOs de entrada e saída
+│   ├── filters/             # CreditsExceptionFilter para mapeamento HTTP de erros de domínio
+│   ├── guards/              # UserIdGuard para validação do header X-User-Id
 │   ├── gateways/            # Adaptadores de Gateway de Pagamento (Mock / suporte a Mercado Pago)
 │   ├── queue/               # Publicadores de fila de e-mail (In-Memory / RabbitMQ)
+│   ├── repositories/        # Repositórios concretos (In-Memory / suporte a Prisma)
 │   └── schedulers/          # Schedulers (Expiração de reservas expiradas - ADR-011)
-└── presentation/            # Camada de apresentação HTTP (NestJS Controllers, DTOs, Guards e Filters)
-    ├── dto/
-    ├── filters/             # CreditsExceptionFilter para mapeamento HTTP de erros de domínio
-    ├── guards/              # UserIdGuard para validação do header X-User-Id
-    ├── credits.controller.ts
-    └── health.controller.ts
+├── app.module.ts
+├── credits.module.ts
+└── main.ts
 ```
 
 ---
@@ -46,7 +47,7 @@ src/
 ## Tecnologias Utilizadas
 
 - **Node.js** & **TypeScript**
-- **NestJS** (Framework HTTP, Injeção de Dependências e Scheduing)
+- **NestJS** (Framework HTTP, Injeção de Dependências e Scheduling)
 - **class-validator** & **class-transformer** (Validação de DTOs)
 - **Vitest** & **Supertest** (Testes unitários e End-to-End)
 
@@ -102,21 +103,25 @@ src/
 
 ## Variáveis de Ambiente
 
+Os scripts de execução (`start`, `start:dev`, `start:debug` e `start:prod`) carregam primeiro o `.env` da raiz (`../../.env`) e depois o `.env` local de `apps/credits`, de modo que o arquivo local pode sobrescrever valores. `CREDITS_SERVICE_PORT` fica na raiz porque outros serviços também precisam conhecê-la; `RESERVATION_TTL_MINUTES` é exclusiva do Serviço de Créditos. Use o `env.example` da raiz e o `apps/credits/env.example` como referência para criar os arquivos locais.
+
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `PORT` | `3003` | Porta em que a aplicação HTTP escuta |
-| `DB_PROVIDER` | `inmemory` | Provedor de persistência (`inmemory` ou `postgres`) |
-| `DATABASE_URL` | — | URL de conexão com o PostgreSQL (schema `creditos`) |
-| `QUEUE_PROVIDER` | `inmemory` | Provedor de mensageria (`inmemory` ou `rabbitmq`) |
-| `RABBITMQ_URL` | — | URL da instância do RabbitMQ |
-| `PAYMENT_PROVIDER` | `inmemory` | Provedor de pagamento (`inmemory` ou `mercadopago`) |
-| `MERCADOPAGO_ACCESS_TOKEN` | — | Token de acesso para a API do Mercado Pago |
-| `MERCADOPAGO_WEBHOOK_SECRET` | — | Segredo para validação da assinatura do Webhook (`x-signature`) |
-| `RESERVATION_TTL_MINUTES` | `30` | Tempo de vida em minutos para expiração de reservas de crédito |
+| `CREDITS_SERVICE_PORT` | `3003` | Porta em que a aplicação HTTP escuta (definida no `.env` da raiz) |
+| `RESERVATION_TTL_MINUTES` | `30` | Tempo de vida em minutos para expiração de reservas de crédito (definida no `.env` local de `apps/credits`) |
+| `DB_PROVIDER` | `inmemory` | Provedor de persistência (`inmemory` ou `postgres`); previsto para etapa futura |
+| `DATABASE_URL` | — | URL de conexão com o PostgreSQL (schema `creditos`); previsto para etapa futura |
+| `QUEUE_PROVIDER` | `inmemory` | Provedor de mensageria (`inmemory` ou `rabbitmq`); previsto para etapa futura |
+| `RABBITMQ_URL` | — | URL da instância do RabbitMQ; previsto para etapa futura |
+| `PAYMENT_PROVIDER` | `inmemory` | Provedor de pagamento (`inmemory` ou `mercadopago`); previsto para etapa futura |
+| `MERCADOPAGO_ACCESS_TOKEN` | — | Token de acesso para a API do Mercado Pago; previsto para etapa futura |
+| `MERCADOPAGO_WEBHOOK_SECRET` | — | Segredo para validação da assinatura do Webhook (`x-signature`); previsto para etapa futura |
+
+> As variáveis de banco, fila e pagamento ainda não são lidas pelo código atual; o serviço usa implementações em memória.
 
 ---
 
-## Como Executar os Testes(Na raiz do projeto)
+## Como Executar os Testes (na raiz do projeto)
 
 ### Executar Testes Unitários
 ```bash
