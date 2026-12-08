@@ -5,6 +5,7 @@ const DEFAULT_PORT = 3004;
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
 
   const configuredPort = Number(process.env.NOTIFICATIONS_SERVICE_PORT ?? DEFAULT_PORT);
   const port =
