@@ -25,14 +25,19 @@ function LoginForm() {
   const params = useSearchParams();
   const registered = params.get('registered');
 
-  async function handleSubmit(e: React.FormEvent) {
+   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
       await login({ email, password });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao entrar');
+    } catch (err: any) {
+      // 👇 Se o erro for de rede (bloqueio do CORS/Rate Limit)
+      if (err.message === 'Failed to fetch') {
+        setError('Muitas tentativas de login. Aguarde 1 minuto e tente novamente.');
+      } else {
+        setError(err.message || 'Erro ao entrar');
+      }
     } finally {
       setLoading(false);
     }
