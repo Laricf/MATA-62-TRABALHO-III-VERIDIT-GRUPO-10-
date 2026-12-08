@@ -20,11 +20,7 @@ export default function ForgotPasswordPage() {
 
     try {
       const res = await authService.forgotPassword(email);
-      setMessage(
-        typeof res === 'object' && res !== null && 'message' in res && typeof res.message === 'string'
-          ? res.message
-          : 'Solicitação de recuperação enviada.'
-      );
+      setMessage(res.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao solicitar recuperação.');
     } finally {
@@ -35,16 +31,19 @@ export default function ForgotPasswordPage() {
   return (
     <AuthLayout title="Recuperar Senha">
       {message && (
-        <div className="p-4 bg-green-50 border border-green-200 rounded-md text-sm text-green-800 space-y-2">
-          <p>{message}</p>
-          {/* 👇 ATALHO PARA A DEMONSTRAÇÃO (Simula o link que chegaria no e-mail) */}
-          <p className="font-medium text-green-700 mt-2">
-            💡 <strong>Modo Demo:</strong> <Link href="/reset-password?token=token-valido-123" className="underline font-bold">Clique aqui para simular o link do e-mail</Link>
+        <div className="p-4 bg-green-50 border border-green-200 rounded-md text-sm text-green-800 mb-4">
+          <p className="font-medium">{message}</p>
+          <p className="text-xs mt-2 text-green-600">
+            Verifique sua caixa de entrada e a pasta de spam. O link expira em 1 hora.
           </p>
         </div>
       )}
 
-      {error && <div className="p-3 bg-red-100 text-red-700 rounded-md text-sm">{error}</div>}
+      {error && (
+        <div className="p-3 bg-red-100 text-red-700 rounded-md text-sm mb-4">
+          {error}
+        </div>
+      )}
 
       <p className="text-sm text-slate-600 text-center mb-4">
         Digite seu e-mail cadastrado e enviaremos um link para redefinir sua senha.

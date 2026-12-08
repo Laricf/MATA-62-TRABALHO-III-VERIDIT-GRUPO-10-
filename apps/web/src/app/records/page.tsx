@@ -15,11 +15,11 @@ export default function RecordsPage() {
   const [totalItems, setTotalItems] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  // Estado para o Modal
+  
+  // Estados do Modal
   const [selectedRecord, setSelectedRecord] = useState<Record | null>(null);
-
-  // Estados para o Simulador de Captura
+  
+  // Estados do Simulador
   const [isSimulating, setIsSimulating] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
@@ -27,17 +27,23 @@ export default function RecordsPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 5; // 5 itens por página para forçar a paginação no mock
+  const itemsPerPage = 5;
 
-  // Função de Busca
   const loadRecords = useCallback(async () => {
     if (!user) return;
     setLoading(true);
     setError('');
-
+    
     try {
-      const data = await fetchRecords();
-      setRecords(data);
+      const res = await fetchRecords(user.id, {
+        page: currentPage,
+        pageSize: itemsPerPage,
+        search: searchTerm,
+        status: statusFilter
+      });
+      
+      setRecords(res.data);
+      setTotalItems(res.total);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao buscar registros.');
     } finally {
@@ -45,12 +51,10 @@ export default function RecordsPage() {
     }
   }, [user, currentPage, searchTerm, statusFilter]);
 
-  // Recarrega quando muda a página ou filtro
   useEffect(() => {
     loadRecords();
   }, [loadRecords]);
 
-  // Função do Simulador
   async function handleSimulateCapture() {
     if (credits <= 0) {
       setToastMessage('❌ Saldo insuficiente! Compre mais créditos.');
@@ -60,13 +64,12 @@ export default function RecordsPage() {
 
     setIsSimulating(true);
     setToastMessage('Processando nova captura...');
-
+    
     try {
       const success = deductCredit();
       if (!success) throw new Error("Sem saldo");
 
       await simulateCapture();
-      // Volta para a página 1 para ver o novo registro no topo
       setCurrentPage(1); 
       await loadRecords(); 
       
@@ -79,10 +82,9 @@ export default function RecordsPage() {
     }
   }
 
-  if (authLoading || (loading && records.length === 0 && !error)) {
-    return <p className="text-center mt-10">Carregando registros...</p>;
-  }
+  const totalPages = Math.ceil(totalItems / itemsPerPage);
 
+  if (authLoading) return <p className="text-center mt-10">Carregando...</p>;
   if (!user) return null;
 
   return (
@@ -97,14 +99,26 @@ export default function RecordsPage() {
             <h1 className="text-3xl font-bold text-slate-800">Meus Registros</h1>
             <p className="text-slate-500 mt-1">Gerencie e pesquise as capturas de tela.</p>
           </div>
-          <div className="flex gap-4">
-            <button
-              onClick={handleSimulateCapture}
-              disabled={isSimulating || loading}
-              className="bg-emerald-600 text-white px-4 py-2 rounded-md font-medium hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center gap-2"
-            >
-              {isSimulating ? 'Processando...' : '📸 Simular Captura (1 🪙)'}
-            </button>
+          <button 
+            onClick={handleSimulateCapture}
+            disabled={isSimulating || loading}
+            className="bg-emerald-600 text-white px-4 py-2 rounded-md font-medium hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center gap-2 whitespace-nowrap"
+          >
+            {isSimulating ? 'Processando...' : '📸 Simular Captura (1 🪙)'}
+          </button>
+        </div>
+
+        {/* BARRA DE FILTROS E BUSCA */}
+        <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col md:flex-row gap-4">
+          <div className="flex-1 relative">
+            <span className="absolute left-3 top-2.5 text-slate-400">🔍</span>
+            <input 
+              type="text" 
+              placeholder="Buscar por título ou cliente..."
+              value={searchTerm}
+              onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+              className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
           </div>
           <select
             value={statusFilter}
@@ -120,10 +134,7 @@ export default function RecordsPage() {
         {error && (
           <div className="p-6 bg-red-50 border border-red-200 rounded-xl text-center">
             <p className="text-red-700 font-medium mb-4">{error}</p>
-            <button
-              onClick={loadRecords}
-              className="bg-red-600 text-white px-4 py-2 rounded-md hover:bg-red-700 transition-colors font-medium text-sm"
-            >
+            <button onClick={loadRecords} className="bg-red-600 text-white px-4 py-2 rounded-md hover:bg-red-700 font-medium text-sm">
               Tentar novamente
             </button>
           </div>
@@ -131,24 +142,36 @@ export default function RecordsPage() {
 
         {/* Lista de Registros */}
         {!error && (
-          <div className="bg-white rounded-xl shadow-sm border border-slate-200 divide-y divide-slate-200">
-            {records.length === 0 && !loading ? (
-              <div className="p-12 text-center text-slate-500 flex flex-col items-center">
-                <span className="text-4xl mb-4">📭</span>
-                <p className="text-lg font-medium">Nenhum registro encontrado.</p>
-                <p className="text-sm mt-1">Clique em "Simular Captura" para gerar um novo registro.</p>
-              </div>
-            ) : (
-              records.map(record => (
-                <div
-                  key={record.id}
-                  onClick={() => setSelectedRecord(record)}
-                  className="p-6 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <h3 className="text-lg font-semibold text-slate-800">{record.title}</h3>
-                      <p className="text-slate-600 mt-1">{record.description}</p>
+          <div className="space-y-4">
+            <div className="bg-white rounded-xl shadow-sm border border-slate-200 divide-y divide-slate-200 min-h-[300px]">
+              {loading ? (
+                <div className="p-12 text-center text-slate-500">Buscando registros...</div>
+              ) : records.length === 0 ? (
+                <div className="p-12 text-center text-slate-500 flex flex-col items-center">
+                  <span className="text-4xl mb-4">📭</span>
+                  <p className="text-lg font-medium">Nenhum registro encontrado.</p>
+                  <p className="text-sm mt-1">Tente mudar os filtros de busca.</p>
+                </div>
+              ) : (
+                records.map(record => (
+                  <div 
+                    key={record.id} 
+                    onClick={() => setSelectedRecord(record)}
+                    className="p-6 hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <h3 className="text-lg font-semibold text-slate-800">{record.title}</h3>
+                        <p className="text-slate-600 mt-1">{record.description}</p>
+                        {record.clientName && (
+                          <p className="text-sm font-medium text-blue-600 mt-2">👤 {record.clientName}</p>
+                        )}
+                      </div>
+                      <span className={`px-3 py-1 rounded-full text-xs font-bold ${
+                        record.status === 'ACTIVE' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'
+                      }`}>
+                        {record.status}
+                      </span>
                     </div>
                     <p className="text-sm text-slate-400 mt-4">
                       Criado em: {new Date(record.createdAt).toLocaleDateString('pt-BR')}
@@ -158,7 +181,7 @@ export default function RecordsPage() {
               )}
             </div>
 
-            {/* 🚨 CONTROLES DE PAGINAÇÃO */}
+            {/* CONTROLES DE PAGINAÇÃO */}
             {!loading && totalItems > 0 && (
               <div className="flex justify-between items-center bg-white p-4 rounded-xl shadow-sm border border-slate-200">
                 <span className="text-sm text-slate-500">
@@ -186,7 +209,7 @@ export default function RecordsPage() {
         )}
       </main>
 
-      {/* 🔴 MODAL DE DETALHES DO REGISTRO */}
+      {/* MODAL DE DETALHES DO REGISTRO */}
       {selectedRecord && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in duration-200">
