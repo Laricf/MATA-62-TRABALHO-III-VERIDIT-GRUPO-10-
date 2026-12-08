@@ -19,7 +19,7 @@ Este repositório é o **Trabalho III**: implementação de 30% do sistema, cobr
 | REQ-12    | Listar registros realizados                  | `apps/records`     |
 | REQ-13    | Visualizar detalhes dos registros            | `apps/records`     |
 
-O restante (captura, notificações, integridade, banco real e integração dos créditos e do reset com gateway/frontend) está previsto na arquitetura, mas ainda não implementado.
+O restante (captura, integridade, banco real, os produtores da fila de notificações e a integração dos créditos e do reset com gateway/frontend) está previsto na arquitetura, mas ainda não implementado.
 
 ## 2. Documentação que manda nas decisões
 
@@ -46,7 +46,7 @@ Estilo: **arquitetura baseada em serviços** (ADR-0005).
 - **Créditos**: reservados ao iniciar o registro e debitados somente na conclusão; falha libera a reserva (ADR-0011).
 - **Pagamentos** via Mercado Pago ou Pix próprio, com confirmação por webhook (ADR-0008).
 - **Serviço de Créditos**: implementa catálogo de pacotes, compras, confirmação de pagamento, saldo e reservas; a infraestrutura atual usa repositórios, gateway de pagamento e fila em memória. Integração com gateway/web e infraestrutura real ainda pendentes.
-- **Notificações** por fila de tarefas, consumida pelo Serviço de Notificações (ADR-0012).
+- **Notificações** por fila de tarefas, consumida pelo Serviço de Notificações (ADR-0012). O consumidor entrega por SMTP; os produtores ainda não publicam na fila.
 - **Usuários**: `COMMON` e `LAWYER` na primeira versão; `COMPANY` previsto para depois (D1).
 - **Tipos de conta**: registro declarativo em `apps/accounts/src/domain/account-type.ts` (`UserType`: `COMMON = 0`, `LAWYER = 1`). A entrada usa o nome (`"COMMON"`/`"LAWYER"`) e a resposta usa o código numérico; campos específicos ficam em `Account.attributes`, com `oab` como getter de compatibilidade. Para incluir um tipo, atualize o enum, `ACCOUNT_TYPE_DEFINITIONS` e o DTO/controller; entidade, repositório e serviços de aplicação não mudam.
 - **Pacotes de créditos**: catálogo configurável, sem nova implantação para novos pacotes (D2).
@@ -60,8 +60,8 @@ Serviços e estado atual:
 | API Gateway               | `apps/api-gateway`   | Implementado (login, cadastro, logout, verificação local de JWT, proxy de records e health)                                               |
 | Frontend                  | `apps/web`           | Implementado para os requisitos atuais; páginas de créditos são estáticas                                                                 |
 | Captura                   | `apps/capture`       | Pasta vazia                                                                                                                               |
-| Créditos e Pagamentos     | `apps/credits`       | Implementado parcialmente (REQ-05, 06); repositórios, pagamento e fila em memória; sem proxy no gateway/web |
-| Notificações              | `apps/notifications` | Pasta vazia                                                                                                                               |
+| Créditos e Pagamentos     | `apps/credits`       | Implementado parcialmente (REQ-05, 06); repositórios, pagamento e fila em memória; sem proxy no gateway/web                               |
+| Notificações              | `apps/notifications` | Implementado (consumo e envio por SMTP); fila em memória ou RabbitMQ; produtores e broker real pendentes                                  |
 | Biblioteca de Integridade | `packages/integrity` | Pasta vazia                                                                                                                               |
 | Contratos compartilhados  | `packages/contracts` | Pasta vazia                                                                                                                               |
 | Código compartilhado      | `packages/shared`    | Pasta vazia                                                                                                                               |
@@ -92,19 +92,27 @@ As rotas de recuperação de senha ainda não passam pelo gateway e não têm p�
 
 ### Rotas atuais do Serviço de Créditos
 
-| Rota                                    | Acesso                   | Resposta                                                       |
-| --------------------------------------- | ------------------------ | -------------------------------------------------------------- |
-| `GET /health`                           | Público                  | `200` com `{ status: 'ok' }`                                   |
-| `GET /credits/packages`                 | `X-User-Id` obrigatório  | `200` com pacotes; `401` sem header                            |
-| `POST /credits/purchases`               | `X-User-Id` obrigatório  | `201` com compra e dados de pagamento; `404`/`400`/`422`       |
-| `GET /credits/purchases`                | `X-User-Id` obrigatório  | `200` com compras do usuário                                   |
-| `POST /credits/webhooks/payment`        | Público                  | `200` ao confirmar; `404` para compra inexistente              |
-| `GET /credits/balance`                  | `X-User-Id` obrigatório  | `200` com saldo disponível/reservado                           |
-| `POST /credits/reservations`            | `X-User-Id` obrigatório  | `201` com `reservationId`; `422` sem saldo                     |
-| `POST /credits/reservations/:id/commit` | `X-User-Id` obrigatório  | `200`; `404` reserva inexistente; `409` já liquidada           |
-| `POST /credits/reservations/:id/release` | `X-User-Id` obrigatório  | `200`; `404` reserva inexistente                               |
+| Rota                                     | Acesso                  | Resposta                                                 |
+| ---------------------------------------- | ----------------------- | -------------------------------------------------------- |
+| `GET /health`                            | Público                 | `200` com `{ status: 'ok' }`                             |
+| `GET /credits/packages`                  | `X-User-Id` obrigatório | `200` com pacotes; `401` sem header                      |
+| `POST /credits/purchases`                | `X-User-Id` obrigatório | `201` com compra e dados de pagamento; `404`/`400`/`422` |
+| `GET /credits/purchases`                 | `X-User-Id` obrigatório | `200` com compras do usuário                             |
+| `POST /credits/webhooks/payment`         | Público                 | `200` ao confirmar; `404` para compra inexistente        |
+| `GET /credits/balance`                   | `X-User-Id` obrigatório | `200` com saldo disponível/reservado                     |
+| `POST /credits/reservations`             | `X-User-Id` obrigatório | `201` com `reservationId`; `422` sem saldo               |
+| `POST /credits/reservations/:id/commit`  | `X-User-Id` obrigatório | `200`; `404` reserva inexistente; `409` já liquidada     |
+| `POST /credits/reservations/:id/release` | `X-User-Id` obrigatório | `200`; `404` reserva inexistente                         |
 
 O Serviço de Créditos confia no header `X-User-Id`, mas o gateway ainda não faz proxy dessas rotas; em produção, o cliente não deve chamá-las diretamente sem a injeção feita pelo gateway.
+
+### Rotas atuais do Serviço de Notificações
+
+| Rota          | Acesso  | Resposta                     |
+| ------------- | ------- | ---------------------------- |
+| `GET /health` | Público | `200` com `{ status: 'ok' }` |
+
+O Serviço de Notificações não expõe rotas de envio: as mensagens chegam pela fila (RabbitMQ em produção, fila em memória em desenvolvimento/testes). O gateway ainda não faz proxy desse serviço porque não há rota pública a encaminhar.
 
 ## 4. Estrutura do monorepo
 
@@ -117,7 +125,7 @@ O Serviço de Créditos confia no header `X-User-Id`, mas o gateway ainda não f
 │   ├── web/            # Next.js (App Router) — interface
 │   ├── capture/        # vazio
 │   ├── credits/        # NestJS — créditos, pagamentos, saldo e reservas (infraestrutura in-memory)
-│   └── notifications/  # vazio
+│   └── notifications/  # NestJS — consumo da fila de e-mail e envio por SMTP (MailDev/Brevo)
 ├── packages/           # contracts, integrity, shared (vazios)
 ├── database/migrations # vazio (PostgreSQL previsto na ADR-0006)
 ├── infrastructure/     # docker, nginx, rabbitmq (vazios)
@@ -141,13 +149,14 @@ Depois de criar os arquivos, preencha `JWT_SECRET` no `.env` da raiz (mínimo de
 
 Portas padrão:
 
-| Processo             | Porta | Variável                   |
-| -------------------- | ----- | -------------------------- |
-| Web (Next.js)        | 3000  | —                          |
-| Serviço de Contas    | 3001  | `ACCOUNTS_SERVICE_PORT`    |
-| Serviço de Registros | 3002  | `RECORDS_SERVICE_PORT`     |
-| Serviço de Créditos  | 3003  | `CREDITS_SERVICE_PORT`     |
-| API Gateway          | 3009  | `API_GATEWAY_SERVICE_PORT` |
+| Processo                | Porta | Variável                     |
+| ----------------------- | ----- | ---------------------------- |
+| Web (Next.js)           | 3000  | —                            |
+| Serviço de Contas       | 3001  | `ACCOUNTS_SERVICE_PORT`      |
+| Serviço de Registros    | 3002  | `RECORDS_SERVICE_PORT`       |
+| Serviço de Créditos     | 3003  | `CREDITS_SERVICE_PORT`       |
+| Serviço de Notificações | 3004  | `NOTIFICATIONS_SERVICE_PORT` |
+| API Gateway             | 3009  | `API_GATEWAY_SERVICE_PORT`   |
 
 Login de demonstração (seed): `joao@example.com` / `000000`.
 
@@ -171,11 +180,14 @@ pnpm --filter records test
 pnpm --filter records test:e2e
 pnpm --filter credits test
 pnpm --filter credits test:e2e
+pnpm --filter notifications test
+pnpm --filter notifications test:e2e
+pnpm --filter notifications test:integration
 pnpm --filter api-gateway test
 pnpm --filter api-gateway test:e2e
 ```
 
-O `test:e2e` do gateway cobre health, login, cadastro, logout/revogação, proxy de records, CORS e indisponibilidade do upstream.
+O `test:e2e` do gateway cobre health, login, cadastro, logout/revogação, proxy de records, CORS e indisponibilidade do upstream. O `test:integration` do Serviço de Notificações sobe o `maildev` (devDependency) em processo e envia um e-mail real por SMTP; não depende de Docker nem de serviço externo e não roda em `test`/`test:e2e`.
 
 Variáveis de ambiente (ver `env.example`):
 
@@ -189,9 +201,14 @@ Variáveis de ambiente (ver `env.example`):
 - `BREVO_API_KEY`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME` (obrigatórias quando `MAIL_PROVIDER=brevo`)
 - `PASSWORD_RESET_URL` (link enviado no e-mail; padrão `http://localhost:3000/reset-password`)
 - `RESERVATION_TTL_MINUTES` (minutos até a expiração de uma reserva de crédito; padrão 30; `.env` local de `apps/credits`)
-- `DB_PROVIDER`, `DATABASE_URL`, `QUEUE_PROVIDER`, `RABBITMQ_URL`, `PAYMENT_PROVIDER`, `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET` (previstas para etapas futuras; ainda não lidas pelo código do Créditos)
+- `NOTIFICATIONS_SERVICE_PORT` (porta do health do Serviço de Notificações; padrão 3004)
+- `QUEUE_PROVIDER` (lida pelo Serviço de Notificações: `memory` ou `rabbitmq`; padrão `memory`)
+- `RABBITMQ_URL` (obrigatória quando `QUEUE_PROVIDER=rabbitmq`)
+- `RABBITMQ_EMAIL_EXCHANGE` / `RABBITMQ_EMAIL_QUEUE` / `RABBITMQ_EMAIL_ROUTING_KEY` (exchange/pilha/binding; padrões `veridit.notifications`, `notifications.email`, `email.requested`)
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` (SMTP do Serviço de Notificações; `SMTP_USER`/`SMTP_PASS` obrigatórias em produção)
+- `DB_PROVIDER`, `DATABASE_URL`, `PAYMENT_PROVIDER`, `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET` (previstas para etapas futuras; ainda não lidas pelo código do Créditos)
 
-O gateway e o Serviço de Contas leem `JWT_SECRET` do `.env` da raiz e falham no boot se ele estiver ausente ou tiver menos de 32 caracteres. O Serviço de Contas carrega `../../.env` e, opcionalmente, `apps/accounts/.env` (apenas sobrescritas locais), de modo que `JWT_SECRET` não precisa ser duplicado. No Contas, os scripts usam `--env-file=../../.env --env-file=.env` (`nest start ...` em desenvolvimento e `node ... dist/main` em produção). O Serviço de Créditos também carrega `../../.env` e, opcionalmente, `apps/credits/.env`; seus scripts usam `--env-file=../../.env --env-file=.env`, e o `start:prod` usa `--env-file-if-exists=.env` para tolerar a ausência do arquivo local. No gateway, os scripts usam `--env-file=../../.env`; o `start:prod` do Serviço de Registros ainda passa `--env-file` depois do script e não carrega o arquivo. O Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
+O gateway e o Serviço de Contas leem `JWT_SECRET` do `.env` da raiz e falham no boot se ele estiver ausente ou tiver menos de 32 caracteres. O Serviço de Contas carrega `../../.env` e, opcionalmente, `apps/accounts/.env` (apenas sobrescritas locais), de modo que `JWT_SECRET` não precisa ser duplicado. No Contas, os scripts usam `--env-file=../../.env --env-file=.env` (`nest start ...` em desenvolvimento e `node ... dist/main` em produção). O Serviço de Créditos também carrega `../../.env` e, opcionalmente, `apps/credits/.env`; seus scripts usam `--env-file=../../.env --env-file=.env`, e o `start:prod` usa `--env-file-if-exists=.env` para tolerar a ausência do arquivo local. O Serviço de Notificações segue o mesmo padrão: carrega `../../.env` e, opcionalmente, `apps/notifications/.env` com `--env-file=../../.env --env-file-if-exists=.env`; o `MAIL_FROM_EMAIL`/`MAIL_FROM_NAME` são compartilhados com o Contas. No gateway, os scripts usam `--env-file=../../.env`; o `start:prod` do Serviço de Registros ainda passa `--env-file` depois do script e não carrega o arquivo. O Next carrega o `.env` da raiz em `next.config.ts` com `loadEnvConfig`.
 
 ## 6. Gerenciamento de dependências
 
@@ -203,6 +220,8 @@ O gateway e o Serviço de Contas leem `JWT_SECRET` do `.env` da raiz e falham no
 pnpm --filter accounts add <pacote>
 pnpm --filter records add -D <pacote>
 pnpm --filter credits add <pacote>
+pnpm --filter notifications add <pacote>
+pnpm --filter notifications add -D <pacote>
 pnpm --filter web add <pacote>
 ```
 
@@ -245,7 +264,7 @@ pnpm --filter web add <pacote>
 - **Captura** deve rodar no servidor (ADR-0010), gerar hash/carimbo/assinatura via biblioteca de integridade (ADR-0009) e armazenar de forma imutável.
 - **Créditos** não podem ser debitados em caso de falha: reserve no início, debite na conclusão e libere a reserva em falha (ADR-0011). O Serviço de Créditos implementa `POST /credits/reservations`, `commit`, `release` e a expiração automática; `X-User-Id` é obrigatório, mas o serviço não valida JWT.
 - **Pagamentos** só liberam saldo após webhook do provedor (ADR-0008). Nunca armazene dados de cartão. A confirmação é idempotente por `providerReference`; o gateway de pagamento atual é in-memory e não valida assinatura de webhook.
-- **Notificações** não podem bloquear captura ou pagamento; use fila (ADR-0012). O Créditos publica `email.requested` via porta `EmailQueuePublisher`; a implementação registrada hoje é in-memory.
+- **Notificações** não podem bloquear captura ou pagamento; use fila (ADR-0012). O Créditos publica `email.requested` via porta `EmailQueuePublisher`; a implementação registrada hoje é in-memory. O Serviço de Notificações consome a fila, renderiza o HTML e envia por SMTP; ele não acessa dados de outros domínios porque a mensagem carrega tudo o que precisa.
 - Novos tipos de usuário e novos pacotes devem ser dados/configuração, não mudanças estruturais (D1/D2).
 
 ## 9. Dívidas técnicas e armadilhas conhecidas
@@ -274,6 +293,12 @@ O README registra dívidas em ADR-0001 (segurança), ADR-0006 (banco) e ADR-0007
 - O webhook de pagamento do Créditos não valida assinatura; a confirmação é idempotente por `providerReference`, mas o gateway in-memory é quem gera `externalId` para testes. O `ConfirmPaymentService` credita o saldo e publica a mensagem de e-mail.
 - O scheduler de expiração de reservas roda a cada 5 minutos (`@nestjs/schedule`) e usa `RESERVATION_TTL_MINUTES` do `.env` local de `apps/credits` (padrão 30). `CREDITS_SERVICE_PORT` fica no `.env` da raiz porque outros serviços também a leem.
 - O Serviço de Créditos segue o padrão ESM do monorepo: imports relativos com `.js`, build via `pnpm --filter credits build` (`nest build`), e `start:prod` com `--env-file-if-exists=.env` para tolerar a ausência do `.env` local.
+- O Serviço de Notificações está **implementado apenas no consumo**: nenhum produtor (`accounts`, `credits`, `capture`) publica na fila nesta fase. O `MockMessageConsumer` só entrega mensagens dentro do processo (método `deliver`, usado em testes); o `RabbitMQConsumer` depende de broker real.
+- O `RabbitMQConsumer` declara exchange `topic` durável, fila durável e binding, com `prefetch(1)`, `ack` no sucesso e `nack(msg, false, false)` no erro. Não há DLQ, retry com backoff, idempotência por `messageId` nem reconexão automática.
+- O campo `content` da mensagem é **HTML confiável** e é inserido no layout sem escape. Os produtores devem escapar dados de usuário; o contrato compartilhado em `packages/contracts` ainda não existe.
+- O `EmailRequestMessage` do Créditos ainda não segue o contrato `Message` (`{ name, email, subject, content }`): ele publica `{ type, userId, purchaseId, ... }`, e o publisher RabbitMQ usa nomes inconsistentes (`veridit.notifications.js`/`email.requested.js`). Alinhar na próxima iteração.
+- O teste de integração do Serviço de Notificações usa o `maildev` em processo (`servers.storage.getAll()`), sem Docker nem porta web. A porta SMTP é `1025` por padrão e configurável por `MAILDEV_SMTP_PORT`; o teste só roda em `pnpm --filter notifications test:integration`.
+- O envio real no Brevo ainda não foi validado: o adapter é Nodemailer/SMTP genérico e o `.env` de produção precisa de `SMTP_USER`/`SMTP_PASS`.
 - Não há migrations, banco PostgreSQL, broker RabbitMQ em execução, biblioteca de integridade nem armazenamento de artefatos. As pastas existem vazias para a evolução prevista.
 - `database/migrations` e `infrastructure` estão vazios; não invente uma stack de infraestrutura sem consultar as ADRs e o usuário.
 
