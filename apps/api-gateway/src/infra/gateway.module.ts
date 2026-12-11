@@ -1,3 +1,4 @@
+// apps/api-gateway/src/infra/gateway.module.ts
 import { Module } from '@nestjs/common';
 import { GatewayController } from './gateway.controller.js';
 import { AuthController } from './auth/auth.controller.js';
@@ -11,18 +12,14 @@ import { LogoutService } from '../application/logout.service.js';
 import { RevokedTokenRepository, TokenVerificator } from '../domain/outbound-ports.js';
 import { TokenVerificatorService } from './token-verificator.service.js';
 import { InMemoryTokenRepository } from './in-memory-token-repository.js';
+import { CreditsController } from './credits/credits.controller.js';
 
+// ... (configurações de jwtSecret e timeout)
 const jwtSecret = process.env.JWT_SECRET;
-
-if (!jwtSecret || jwtSecret.length < 32) {
-  throw new Error('JWT_SECRET ausente ou fraco (mín. 32 caracteres)');
+if (!jwtSecret) {
+  throw new Error('JWT_SECRET environment variable is required');
 }
-
-const configuredHttpTimeout = Number(process.env.HTTP_TIMEOUT_MS ?? 5000);
-const httpTimeout =
-  Number.isFinite(configuredHttpTimeout) && configuredHttpTimeout > 0
-    ? configuredHttpTimeout
-    : 5000;
+const httpTimeout = 5000;
 
 @Module({
   imports: [
@@ -32,7 +29,12 @@ const httpTimeout =
       signOptions: { expiresIn: '1h' },
     }),
   ],
-  controllers: [GatewayController, AuthController, RecordsController],
+  controllers: [
+    GatewayController, 
+    AuthController, 
+    RecordsController,
+    CreditsController,
+  ],
   providers: [
     { provide: APP_FILTER, useClass: GatewayExceptionFilter },
     { provide: TokenVerificator, useClass: TokenVerificatorService },

@@ -9,22 +9,20 @@ async function bootstrap() {
   const PORT = Number.isInteger(configuredPort) && configuredPort > 0 ? configuredPort : 3009;
   
   const app = await NestFactory.create(GatewayModule);
-  
-  // 👇 1. Habilita o CORS para o seu frontend (que está na 3000)
   app.enableCors({ origin: 'http://localhost:3000' });
 
-  // Rate limit
-  app.use(
-    rateLimit({
-      windowMs: 60 * 1000,
-      max: 10,
-      message: { statusCode: 429, message: 'Muitas requisições. Tente novamente em 1 minuto.' }
-    })
-  );
-  
+  // 👇 Cria o limitador
+  const authLimiter = rateLimit({
+    windowMs: 60 * 1000, 
+    max: 10, 
+    message: { statusCode: 429, message: 'Muitas tentativas. Aguarde 1 minuto.' }
+  });
+
+  // 👇 Aplica o limite APENAS nas rotas de login e cadastro
+  app.use('/auth/login', authLimiter);
+  app.use('/accounts', authLimiter); // rota de cadastro
+
   configureApp(app);
-  
-  // 👇 2. CORREÇÃO: Usa a variável PORT definida lá em cima, e não a 3005 fixa
   await app.listen(PORT);
   
   Logger.log(`gateway service running on ${PORT}`);

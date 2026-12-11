@@ -3,7 +3,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchRecords, simulateCapture } from '@/services/records';
+import { fetchRecords, performCapture } from '@/services/records';
 import { Header } from '@/components/Header';
 import type { Record } from '@/types/record';
 
@@ -19,7 +19,7 @@ export default function RecordsPage() {
   // Estados do Modal
   const [selectedRecord, setSelectedRecord] = useState<Record | null>(null);
   
-  // Estados do Simulador
+  // Estados do Simulador de Captura
   const [isSimulating, setIsSimulating] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
@@ -29,6 +29,7 @@ export default function RecordsPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 5;
 
+  // Função de carregar os dados (memoizada para evitar loops)
   const loadRecords = useCallback(async () => {
     if (!user) return;
     setLoading(true);
@@ -55,6 +56,7 @@ export default function RecordsPage() {
     loadRecords();
   }, [loadRecords]);
 
+  // Função para disparar a captura real e debitar o crédito
   async function handleSimulateCapture() {
     if (credits <= 0) {
       setToastMessage('❌ Saldo insuficiente! Compre mais créditos.');
@@ -66,16 +68,20 @@ export default function RecordsPage() {
     setToastMessage('Processando nova captura...');
     
     try {
-      const success = deductCredit();
-      if (!success) throw new Error("Sem saldo");
+      // 1. O Gateway e o backend gerenciam o débito (reserva + commit)
+      const success = await deductCredit();
+      if (!success) throw new Error("Falha ao debitar crédito. Saldo insuficiente.");
 
-      await simulateCapture();
+      // 2. Executa o fluxo real de captura no backend
+      await performCapture();
+      
+      // 3. Volta para a primeira página e recarrega a lista
       setCurrentPage(1); 
       await loadRecords(); 
       
-      setToastMessage('Captura processada! -1 crédito consumido.');
+      setToastMessage('Captura processada com sucesso!');
     } catch (e) {
-      setToastMessage('Erro ao processar captura.');
+      setToastMessage(e instanceof Error ? e.message : 'Erro ao processar captura.');
     } finally {
       setIsSimulating(false);
       setTimeout(() => setToastMessage(''), 3000);
@@ -145,12 +151,14 @@ export default function RecordsPage() {
           <div className="space-y-4">
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 divide-y divide-slate-200 min-h-[300px]">
               {loading ? (
-                <div className="p-12 text-center text-slate-500">Buscando registros...</div>
+                <div className="p-12 text-center text-slate-500 flex items-center justify-center h-full">
+                  Buscando registros...
+                </div>
               ) : records.length === 0 ? (
                 <div className="p-12 text-center text-slate-500 flex flex-col items-center">
                   <span className="text-4xl mb-4">📭</span>
                   <p className="text-lg font-medium">Nenhum registro encontrado.</p>
-                  <p className="text-sm mt-1">Tente mudar os filtros de busca.</p>
+                  <p className="text-sm mt-1">Tente mudar os filtros de busca ou realize uma nova captura.</p>
                 </div>
               ) : (
                 records.map(record => (
@@ -259,7 +267,7 @@ export default function RecordsPage() {
         </div>
       )}
 
-      {/* TOAST */}
+      {/* TOAST DE NOTIFICAÇÃO */}
       {toastMessage && (
         <div className="fixed bottom-8 right-8 bg-slate-800 text-white px-6 py-3 rounded-lg shadow-lg z-50 animate-in slide-in-from-bottom-5">
           {toastMessage}
