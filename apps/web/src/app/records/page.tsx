@@ -11,7 +11,6 @@ export default function RecordsPage() {
   const { user, loading: authLoading, credits, deductCredit } = useAuth();
   
   // Estados de Dados
-
   const [records, setRecords] = useState<Record[]>([]);
   const [totalItems, setTotalItems] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -45,8 +44,6 @@ export default function RecordsPage() {
       
       setRecords(res.data);
       setTotalItems(res.total);
-      const data = await fetchRecords(user.id);
-      setRecords(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao buscar registros.');
     } finally {
@@ -76,9 +73,6 @@ export default function RecordsPage() {
       setCurrentPage(1); 
       await loadRecords(); 
       
-      await simulateCapture(); // Simula o serviço externo criando o dado
-      await loadRecords();     // Recarrega a lista com o novo dado
-
       setToastMessage('Captura processada! -1 crédito consumido.');
     } catch (e) {
       setToastMessage('Erro ao processar captura.');
@@ -101,9 +95,6 @@ export default function RecordsPage() {
         
         {/* Cabeçalho da Página */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-
-        {/* Título da Página e Ações */}
-        <div className="flex justify-between items-center">
           <div>
             <h1 className="text-3xl font-bold text-slate-800">Meus Registros</h1>
             <p className="text-slate-500 mt-1">Gerencie e pesquise as capturas de tela.</p>
